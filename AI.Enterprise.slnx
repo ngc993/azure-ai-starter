@@ -1,0 +1,11 @@
+<Solution>
+  <Project Path="AI.Enterprise.AppHost/AI.Enterprise.AppHost.csproj" />
+  <Project Path="AI.Enterprise.Core/AI.Enterprise.Core.csproj" />
+  <Project Path="AI.Enterprise.ServiceDefaults/AI.Enterprise.ServiceDefaults.csproj" />
+  <Project Path="AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj" />
+  <Project Path="AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj" />
+  <Project Path="AI.Enterprise.Web/AI.Enterprise.Web.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>
