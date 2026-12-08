@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api/text': process.env.TEXT_API_URL || 'http://localhost:5261',
+      '/api/agents': process.env.TEXT_API_URL || 'http://localhost:5261',
       '/api/voice': process.env.VOICE_API_URL || 'http://localhost:5063',
     },
   },

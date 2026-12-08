@@ -8,10 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\AI.Enterprise.Agents\AI.Enterprise.Agents.csproj" />
     <ProjectReference Include="..\AI.Enterprise.Core\AI.Enterprise.Core.csproj" />
     <ProjectReference Include="..\AI.Enterprise.ServiceDefaults\AI.Enterprise.ServiceDefaults.csproj" />
   </ItemGroup>

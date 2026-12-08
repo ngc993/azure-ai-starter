@@ -3,20 +3,41 @@ body {
   margin: 2rem;
 }
 
-label, textarea {
+main {
+  max-width: 40rem;
+}
+
+nav {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+label, textarea, input:not([type='checkbox']), select {
   display: block;
 }
 
-textarea {
+textarea, input:not([type='checkbox']), select {
   box-sizing: border-box;
   font: inherit;
   margin: 0.5rem 0 1rem;
-  max-width: 40rem;
-  min-height: 6rem;
+  padding: 0.4rem;
   width: 100%;
+}
+
+textarea {
+  min-height: 6rem;
+}
+
+.checkbox {
+  margin: 0.75rem 0;
 }
 
 button {
   font: inherit;
   padding: 0.5rem 1rem;
+}
+
+[aria-live='polite'] {
+  white-space: pre-wrap;
 }
