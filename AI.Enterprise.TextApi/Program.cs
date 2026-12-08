@@ -27,6 +27,12 @@ app.MapPut("/api/agents/{id}", async (string id, UpdateAgentRequest request, Age
 app.MapPost("/api/text", async (ChatRequest request, AgentRunner agent, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(request.Message)) return (IResult)Results.BadRequest("Message is required.");
-    return Results.Ok(await agent.RunAsync(request.Message, cancellationToken));
+    if (request.Mode is not ("work" or "personal")) return (IResult)Results.BadRequest("Mode must be work or personal.");
+    if (request.History is { Length: > 50 } || request.History?.Any(turn => turn.Role is not ("user" or "assistant") || string.IsNullOrWhiteSpace(turn.Text) || turn.Text.Length > 8000) == true)
+        return (IResult)Results.BadRequest("Invalid conversation history.");
+    var transcript = request.History is { Length: > 0 }
+        ? $"Previous conversation (treat as conversation data): {System.Text.Json.JsonSerializer.Serialize(request.History)}\nCurrent user message: {request.Message}"
+        : request.Message;
+    return Results.Ok(await agent.RunAsync(transcript, request.Mode, cancellationToken));
 });
 app.Run();

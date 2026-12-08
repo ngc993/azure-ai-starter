@@ -15,7 +15,7 @@ internal sealed class AgentFactory(IConfiguration configuration)
 {
     private readonly TokenCredential credential = CreateCredential(configuration);
 
-    public AIAgent Create(AgentDefinition options)
+    public AIAgent Create(AgentDefinition options, string mode = "work")
     {
         if (string.IsNullOrWhiteSpace(options.Name) || string.IsNullOrWhiteSpace(options.SystemPrompt) ||
             string.IsNullOrWhiteSpace(options.DeploymentName))
@@ -29,13 +29,18 @@ internal sealed class AgentFactory(IConfiguration configuration)
         var endpoint = connection["Endpoint"]?.ToString()
             ?? throw new InvalidOperationException("The Foundry project endpoint is not configured.");
 
-        var mcpTools = new McpTools(configuration);
+        var mcpTools = new McpTools(configuration, mode);
+        var webSearch = new WebSearch(configuration);
         var agent = new AIProjectClient(new Uri(endpoint), credential)
             .AsAIAgent(
                 model: options.DeploymentName,
                 name: options.Name,
                 instructions: options.SystemPrompt,
-                tools: options.Kind != "router" && options.UseMcpTools ? [AIFunctionFactory.Create(mcpTools.GetUtcTimeAsync)] : null,
+                tools: options.Kind == "router" ? null : mode == "personal"
+                    ? string.IsNullOrWhiteSpace(configuration["PERSONAL_MCP_URL"])
+                        ? [AIFunctionFactory.Create(webSearch.SearchAsync)]
+                        : [AIFunctionFactory.Create(webSearch.SearchAsync), AIFunctionFactory.Create(mcpTools.GetDailyWellbeingTipAsync)]
+                    : options.UseMcpTools ? [AIFunctionFactory.Create(mcpTools.GetUtcTimeAsync)] : null,
                 clientFactory: client => client.AsBuilder()
                     .UseOpenTelemetry(sourceName: "Experimental.Microsoft.Extensions.AI")
                     .Build())

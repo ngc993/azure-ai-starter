@@ -19,7 +19,7 @@ public sealed class AgentRunner
         this.factory = factory;
     }
 
-    public async Task<AgentResult> RunAsync(string message, CancellationToken cancellationToken)
+    public async Task<AgentResult> RunAsync(string message, string mode, CancellationToken cancellationToken)
     {
         var agents = await store.ListAsync(cancellationToken);
         var specialists = agents.Where(agent => agent.Enabled && agent.Kind == "specialist").ToList();
@@ -54,7 +54,10 @@ public sealed class AgentRunner
         }
 
         Activity.Current?.SetTag("agent.routing.selected_id", selected.Id);
-        var agent = factory.Create(selected);
+        var instructions = mode == "work"
+            ? "Use only information returned by company tools to answer. Do not rely on model knowledge or search the web. If the tools cannot answer, say so."
+            : "Use your general knowledge and the available internet search tool. Never access company tools.";
+        var agent = factory.Create(selected with { SystemPrompt = instructions, UseGreetingMiddleware = false }, mode);
         try
         {
             var response = await agent.RunAsync(message, cancellationToken: cancellationToken);

@@ -3,6 +3,7 @@
   <Project Path="AI.Enterprise.Agents/AI.Enterprise.Agents.csproj" />
   <Project Path="AI.Enterprise.Core/AI.Enterprise.Core.csproj" />
   <Project Path="AI.Enterprise.McpServer/AI.Enterprise.McpServer.csproj" />
+  <Project Path="AI.Enterprise.PersonalMcpServer/AI.Enterprise.PersonalMcpServer.csproj" />
   <Project Path="AI.Enterprise.ServiceDefaults/AI.Enterprise.ServiceDefaults.csproj" />
   <Project Path="AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj" />
   <Project Path="AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj" />

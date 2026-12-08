@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import RealtimeVoice from './RealtimeVoice'
 
+type Mode = 'work' | 'personal'
+type ChatEntry = { role: 'user' | 'assistant'; text: string }
+
 type Agent = {
   id: string
   name: string
@@ -15,8 +18,10 @@ type Agent = {
 
 function App() {
   const [message, setMessage] = useState('')
-  const [result, setResult] = useState('')
+  const [mode, setMode] = useState<Mode>('work')
+  const [conversations, setConversations] = useState<Record<Mode, ChatEntry[]>>({ work: [], personal: [] })
   const [pending, setPending] = useState(false)
+  const [chatErrors, setChatErrors] = useState<Record<Mode, string>>({ work: '', personal: '' })
   const [view, setView] = useState<'chat' | 'agents'>('chat')
   const [agents, setAgents] = useState<Agent[]>([])
   const [agent, setAgent] = useState<Agent | null>(null)
@@ -24,20 +29,25 @@ function App() {
   const [saving, setSaving] = useState(false)
 
   async function sendMessage() {
-    if (!message.trim()) return
+    const text = message.trim()
+    if (!text || pending) return
+    const selectedMode = mode
+    const history = conversations[selectedMode].slice(-50)
+    setMessage('')
+    setChatErrors((current) => ({ ...current, [selectedMode]: '' }))
+    setConversations((current) => ({ ...current, [selectedMode]: [...current[selectedMode], { role: 'user', text }] }))
     setPending(true)
-    setResult('Please wait...')
     try {
       const response = await fetch('/api/text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message: text, mode: selectedMode, history }),
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const data: { message: string; agentName: string } = await response.json()
-      setResult(`${data.message}\n\nHandled by: ${data.agentName}`)
+      const data: { message: string } = await response.json()
+      setConversations((current) => ({ ...current, [selectedMode]: [...current[selectedMode], { role: 'assistant', text: data.message }] }))
     } catch (error) {
-      setResult(`Error: ${String(error)}`)
+      setChatErrors((current) => ({ ...current, [selectedMode]: `Unable to send the message: ${String(error)}` }))
     } finally {
       setPending(false)
     }
@@ -89,13 +99,22 @@ function App() {
       </nav>
       {view === 'chat' ? (
         <section>
-          <RealtimeVoice />
-          <details className="text-chat">
-          <summary>Text API playground</summary>
+          <div className="mode-selector" role="group" aria-label="Conversation mode">
+            <button type="button" aria-pressed={mode === 'work'} onClick={() => { if (mode !== 'work') setMessage(''); setMode('work') }}>Work</button>
+            <button type="button" aria-pressed={mode === 'personal'} onClick={() => { if (mode !== 'personal') setMessage(''); setMode('personal') }}>Personal</button>
+          </div>
+          <p className="mode-description">{mode === 'work' ? 'Work conversations can use company tools.' : 'Personal conversations can use model knowledge, internet search, and a daily wellbeing tip.'}</p>
+          <RealtimeVoice key={mode} mode={mode} />
+          <details className="text-chat" open>
+          <summary>Text conversation</summary>
+          <div className="conversation-list" aria-label={`${mode} text conversation`}>
+            {conversations[mode].length === 0 ? <p className="conversation-empty">Start a {mode} conversation below.</p> : conversations[mode].map((entry, index) => <div className={`conversation-entry ${entry.role}`} key={index}><div><strong>{entry.role === 'user' ? 'You' : 'Assistant'}</strong><p>{entry.text}</p></div></div>)}
+          </div>
+          {mode === 'personal' && <button className="suggestion" type="button" onClick={() => setMessage('Please use the daily wellbeing tip tool to give me today’s tip.')}>Try a daily wellbeing tip</button>}
           <label htmlFor="message">Message</label>
           <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
-          <button type="button" disabled={!message.trim() || pending} onClick={sendMessage}>Send to text API</button>
-          <p aria-live="polite">{result}</p>
+          <button type="button" disabled={!message.trim() || pending} onClick={() => void sendMessage()}>Send</button>
+          <p aria-live="polite">{chatErrors[mode] || (pending ? 'Waiting for a response...' : '')}</p>
           </details>
         </section>
       ) : (

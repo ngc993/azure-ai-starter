@@ -22,12 +22,15 @@ var mcpServer = builder.AddDotnetProject("ai-enterprise-mcpserver", "../AI.Enter
     .WithReference(foundryProject)
     .WithReference(model)
     .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default");
+var personalMcpServer = builder.AddDotnetProject("ai-enterprise-personal-mcpserver", "../AI.Enterprise.PersonalMcpServer/AI.Enterprise.PersonalMcpServer.csproj");
 var textApi = AddAgentApi("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj");
 var voiceApi = builder.AddDotnetProject("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj")
     .WithReference(realtimeModel)
     .WaitFor(realtimeModel)
     .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
-    .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
+    .WithEnvironment("WORK_MCP_URL", mcpServer.GetEndpoint("http"))
+    .WithEnvironment("PERSONAL_MCP_URL", personalMcpServer.GetEndpoint("http"))
+    .WithEnvironment("PERSONAL_SEARCH_URL", builder.Configuration["PERSONAL_SEARCH_URL"] ?? "");
 
 if (!string.IsNullOrWhiteSpace(tenantId))
 {
@@ -54,7 +57,9 @@ IResourceBuilder<DotnetProjectResource> AddAgentApi(string name, string projectP
         .WithReference(model)
         .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
         .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] ?? "false")
-        .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
+        .WithEnvironment("WORK_MCP_URL", mcpServer.GetEndpoint("http"))
+        .WithEnvironment("PERSONAL_MCP_URL", personalMcpServer.GetEndpoint("http"))
+        .WithEnvironment("PERSONAL_SEARCH_URL", builder.Configuration["PERSONAL_SEARCH_URL"] ?? "");
 
     foreach (var agentSection in builder.Configuration.GetSection("Agents").GetChildren())
     {

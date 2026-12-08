@@ -71,7 +71,7 @@ function playAudio(session: Session, encoded: string, itemId: string) {
   session.playbackDuration += buffer.duration
 }
 
-export default function RealtimeVoice() {
+export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
   const current = useRef<Session | null>(null)
   const entryNumber = useRef(0)
   const conversationEnd = useRef<HTMLDivElement>(null)
@@ -143,7 +143,7 @@ export default function RealtimeVoice() {
         socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: encodeAudio(event.data) }))
       }
       const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const socket = new WebSocket(`${scheme}//${window.location.host}/api/voice/realtime`)
+      const socket = new WebSocket(`${scheme}//${window.location.host}/api/voice/realtime?mode=${mode}`)
       session.socket = socket
       socket.onmessage = (event) => {
         if (session.stopped) return
@@ -233,6 +233,7 @@ export default function RealtimeVoice() {
         <span className="level-label">MICROPHONE ACTIVITY</span>
         <p className="voice-status" role="status">{muted ? 'Microphone muted.' : status}</p>
         <p className="voice-hint">{connected ? 'Speak naturally. You can interrupt at any time.' : 'Connect and allow microphone access to start.'}</p>
+        {mode === 'personal' && <p className="voice-suggestion">Try saying: “Use the daily wellbeing tip tool to give me today’s tip.”</p>}
         <div className="voice-controls">
           <button className={active ? 'voice-end' : 'voice-connect'} type="button" onClick={() => active && current.current ? finish(current.current, 'Voice conversation stopped.') : void start()}>
             {active ? 'End conversation' : 'Start conversation'}

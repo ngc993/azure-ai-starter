@@ -16,6 +16,13 @@ internal static class RealtimeWebSocket
             return;
         }
 
+        var mode = context.Request.Query["mode"].ToString();
+        if (mode is not ("work" or "personal"))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         var connectionString = configuration.GetConnectionString("voice-realtime");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -66,7 +73,7 @@ internal static class RealtimeWebSocket
         var started = Stopwatch.GetTimestamp();
         VoiceTelemetry.Sessions.Add(1);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        await using var bridge = new RealtimeBridge(upstream, downstream, configuration, logger, cancellation.Token);
+        await using var bridge = new RealtimeBridge(upstream, downstream, configuration, mode, logger, cancellation.Token);
         var toUpstream = bridge.FromClientAsync();
         var toDownstream = bridge.FromModelAsync();
 

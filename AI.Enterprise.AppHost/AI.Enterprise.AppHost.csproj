@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AI.Enterprise.McpServer\AI.Enterprise.McpServer.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.PersonalMcpServer\AI.Enterprise.PersonalMcpServer.csproj" />
     <ProjectReference Include="..\AI.Enterprise.TextApi\AI.Enterprise.TextApi.csproj" />
     <ProjectReference Include="..\AI.Enterprise.VoiceApi\AI.Enterprise.VoiceApi.csproj" />
   </ItemGroup>
