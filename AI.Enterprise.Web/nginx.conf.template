@@ -11,6 +11,14 @@ server {
         proxy_pass ${TEXT_API_URL};
     }
 
+    location = /api/voice/realtime {
+        proxy_pass ${VOICE_API_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+    }
+
     location /api/voice {
         proxy_pass ${VOICE_API_URL};
     }

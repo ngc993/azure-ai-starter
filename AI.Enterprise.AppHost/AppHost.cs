@@ -10,6 +10,8 @@ builder.AddAzureContainerAppEnvironment("azure");
 var foundry = builder.AddFoundry("foundry");
 var foundryProject = foundry.AddProject("ai-enterprise");
 var model = foundryProject.AddModelDeployment(deploymentName, FoundryModel.OpenAI.Gpt61Terra);
+var realtimeModel = foundryProject.AddModelDeployment("voice-realtime", "gpt-realtime-2.1-mini", "2026-07-07", "OpenAI")
+    .WithProperties(deployment => deployment.SkuName = "GlobalStandard");
 var database = builder.AddPostgres("postgres")
     .WithDataVolume()
     .AddDatabase("agentdb");
@@ -21,11 +23,16 @@ var mcpServer = builder.AddDotnetProject("ai-enterprise-mcpserver", "../AI.Enter
     .WithReference(model)
     .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default");
 var textApi = AddAgentApi("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj");
-var voiceApi = AddAgentApi("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj");
+var voiceApi = builder.AddDotnetProject("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj")
+    .WithReference(realtimeModel)
+    .WaitFor(realtimeModel)
+    .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
+    .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
 
 if (!string.IsNullOrWhiteSpace(tenantId))
 {
     mcpServer.WithEnvironment("Foundry__TenantId", tenantId);
+    voiceApi.WithEnvironment("Foundry__TenantId", tenantId);
 }
 
 builder.AddViteApp("ai-enterprise-web", "../AI.Enterprise.Web")

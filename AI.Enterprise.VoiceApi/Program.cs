@@ -1,19 +1,26 @@
-using AI.Enterprise.Agents;
-using AI.Enterprise.Agents.Persistence;
-using AI.Enterprise.Core;
+using AI.Enterprise.VoiceApi;
+using Azure.Core;
+using Azure.Identity;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
-builder.AddNpgsqlDataSource("agentdb");
-builder.AddRedisClient("agentcache");
-builder.Services.AddAgentServices();
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(VoiceTelemetry.Name))
+    .WithMetrics(metrics => metrics.AddMeter(VoiceTelemetry.Name));
+builder.Services.AddSingleton<TokenCredential>(_ => builder.Configuration["Foundry:CredentialSource"] switch
+{
+    "InteractiveBrowser" => new InteractiveBrowserCredential(new InteractiveBrowserCredentialOptions
+    {
+        TenantId = builder.Configuration["Foundry:TenantId"]
+    }),
+    null or "Default" => new DefaultAzureCredential(),
+    var source => throw new InvalidOperationException($"Unsupported Foundry credential source: {source}.")
+});
 
 var app = builder.Build();
-await app.Services.GetRequiredService<AgentStore>().InitializeAsync();
+app.UseWebSockets();
 app.MapDefaultEndpoints();
-app.MapPost("/api/voice", async (ChatRequest request, AgentRunner agent, CancellationToken cancellationToken) =>
-{
-    if (string.IsNullOrWhiteSpace(request.Message)) return (IResult)Results.BadRequest("Message is required.");
-    return Results.Ok(await agent.RunAsync(request.Message, cancellationToken));
-});
+app.MapGet("/api/voice/realtime", RealtimeWebSocket.HandleAsync);
 app.Run();
