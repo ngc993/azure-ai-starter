@@ -12,6 +12,8 @@ var foundryProject = foundry.AddProject("ai-enterprise");
 var model = foundryProject.AddModelDeployment(deploymentName, FoundryModel.OpenAI.Gpt61Terra);
 var realtimeModel = foundryProject.AddModelDeployment("voice-realtime", "gpt-realtime-2.1-mini", "2026-07-07", "OpenAI")
     .WithProperties(deployment => deployment.SkuName = "GlobalStandard");
+var transcriptionModel = foundryProject.AddModelDeployment("mai-transcribe-2-streaming", "MAI-Transcribe-2-Streaming", "2026-08-06", "Microsoft")
+    .WithProperties(deployment => deployment.SkuName = "GlobalStandard");
 var database = builder.AddPostgres("postgres")
     .WithDataVolume()
     .AddDatabase("agentdb");
@@ -26,6 +28,8 @@ var textApi = AddAgentApi("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.
 var voiceApi = builder.AddDotnetProject("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj")
     .WithReference(realtimeModel)
     .WaitFor(realtimeModel)
+    .WithReference(transcriptionModel)
+    .WaitFor(transcriptionModel)
     .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
     .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
 
@@ -56,6 +60,12 @@ IResourceBuilder<DotnetProjectResource> AddAgentApi(string name, string projectP
         .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] ?? "false")
         .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
 
+    var compactionThreshold = builder.Configuration["Foundry:CompactionThreshold"];
+    if (!string.IsNullOrWhiteSpace(compactionThreshold))
+    {
+        api.WithEnvironment("Foundry__CompactionThreshold", compactionThreshold);
+    }
+
     foreach (var agentSection in builder.Configuration.GetSection("Agents").GetChildren())
     {
         foreach (var setting in agentSection.GetChildren())
@@ -74,3 +84,4 @@ IResourceBuilder<DotnetProjectResource> AddAgentApi(string name, string projectP
 
     return api;
 }
+

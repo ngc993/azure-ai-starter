@@ -11,9 +11,9 @@ public static class AgentServices
             .BindConfiguration(DefaultAgentOptions.SectionName);
         services.AddSingleton<AgentFactory>();
         services.AddSingleton<AgentStore>();
-        services.AddSingleton(provider => new AgentRunner(
-            provider.GetRequiredService<AgentStore>(),
-            provider.GetRequiredService<AgentFactory>()));
+        services.AddSingleton<FoundryConversations>();
+        services.AddSingleton<AgentRunner>();
         return services;
     }
 }
+
