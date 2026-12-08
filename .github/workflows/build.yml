@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    name: Build .NET
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet build AI.Enterprise.AppHost/AI.Enterprise.AppHost.csproj --configuration Release
+
+  web:
+    name: Build React
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: AI.Enterprise.Web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: AI.Enterprise.Web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

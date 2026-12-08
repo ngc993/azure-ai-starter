@@ -1,0 +1,17 @@
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location /api/text {
+        proxy_pass ${TEXT_API_URL};
+    }
+
+    location /api/voice {
+        proxy_pass ${VOICE_API_URL};
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
