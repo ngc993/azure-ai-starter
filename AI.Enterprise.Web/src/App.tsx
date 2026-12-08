@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
+import RealtimeVoice from './RealtimeVoice'
 
-type Api = 'text' | 'voice'
 type Agent = {
   id: string
   name: string
@@ -15,31 +15,31 @@ type Agent = {
 
 function App() {
   const [message, setMessage] = useState('')
-  const [results, setResults] = useState<Record<Api, string>>({ text: '', voice: '' })
-  const [pending, setPending] = useState<Api | null>(null)
+  const [result, setResult] = useState('')
+  const [pending, setPending] = useState(false)
   const [view, setView] = useState<'chat' | 'agents'>('chat')
   const [agents, setAgents] = useState<Agent[]>([])
   const [agent, setAgent] = useState<Agent | null>(null)
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
 
-  async function sendMessage(api: Api) {
+  async function sendMessage() {
     if (!message.trim()) return
-    setPending(api)
-    setResults((current) => ({ ...current, [api]: 'Please wait...' }))
+    setPending(true)
+    setResult('Please wait...')
     try {
-      const response = await fetch(`/api/${api}`, {
+      const response = await fetch('/api/text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message }),
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const data: { message: string; agentName: string } = await response.json()
-      setResults((current) => ({ ...current, [api]: `${data.message}\n\nHandled by: ${data.agentName}` }))
+      setResult(`${data.message}\n\nHandled by: ${data.agentName}`)
     } catch (error) {
-      setResults((current) => ({ ...current, [api]: `Error: ${String(error)}` }))
+      setResult(`Error: ${String(error)}`)
     } finally {
-      setPending(null)
+      setPending(false)
     }
   }
 
@@ -82,23 +82,21 @@ function App() {
 
   return (
     <main>
-      <h1>AI Enterprise</h1>
+      <div className="app-brand"><span aria-hidden="true">✳</span><div><h1>AI Enterprise</h1><p>YOUR AI WORKSPACE</p></div></div>
       <nav aria-label="Main navigation">
-        <button type="button" onClick={() => setView('chat')}>Chat</button>
-        <button type="button" onClick={openAgents}>Agents</button>
+        <button type="button" aria-current={view === 'chat' ? 'page' : undefined} onClick={() => setView('chat')}>Conversation</button>
+        <button type="button" aria-current={view === 'agents' ? 'page' : undefined} onClick={openAgents}>Agents</button>
       </nav>
       {view === 'chat' ? (
         <section>
+          <RealtimeVoice />
+          <details className="text-chat">
+          <summary>Text API playground</summary>
           <label htmlFor="message">Message</label>
           <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
-          {(['text', 'voice'] as const).map((api) => (
-            <section key={api}>
-              <button type="button" disabled={!message.trim() || pending !== null} onClick={() => sendMessage(api)}>
-                Send to {api} API
-              </button>
-              <p aria-live="polite">{results[api]}</p>
-            </section>
-          ))}
+          <button type="button" disabled={!message.trim() || pending} onClick={sendMessage}>Send to text API</button>
+          <p aria-live="polite">{result}</p>
+          </details>
         </section>
       ) : (
         <section>
