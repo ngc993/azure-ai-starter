@@ -3,6 +3,18 @@ import { useEffect, useRef, useState } from 'react'
 type Session = {
   stopped: boolean
   socket?: WebSocket
+  transcriptionSocket?: WebSocket
+  voiceReady: boolean
+  transcriptionReady: boolean
+  voiceTurns: string[]
+  transcriptionTurns: string[]
+  transcriptMap: Map<string, string>
+  transcriptText: Map<string, string>
+  transcriptPartial: Map<string, string>
+  activeTranscriptionId?: string
+  transcriptionNumber: number
+  liveVoiceIds: Set<string>
+  completedTranscripts: Set<string>
   stream?: MediaStream
   audio?: AudioContext
   capture?: AudioWorkletNode
@@ -10,15 +22,18 @@ type Session = {
   nextPlayback: number
   ready: boolean
   playingItem?: string
+  playingResponse?: string
   playbackStart: number
   playbackDuration: number
   interruptedItems: Set<string>
   interruptedResponses: Set<string>
   responseId?: string
   muted: boolean
+
 }
 
 type ConversationEntry = { id: string; role: 'user' | 'assistant'; text: string }
+type VoiceConversation = { id: string; title: string; createdAt: number }
 
 function stopPlayback(session: Session) {
   for (const source of session.sources) source.stop()
@@ -34,6 +49,7 @@ function dispose(session: Session) {
   session.stream?.getTracks().forEach((track) => track.stop())
   stopPlayback(session)
   session.socket?.close()
+  session.transcriptionSocket?.close()
   if (session.audio) void session.audio.close()
 }
 
@@ -73,7 +89,6 @@ function playAudio(session: Session, encoded: string, itemId: string) {
 
 export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
   const current = useRef<Session | null>(null)
-  const entryNumber = useRef(0)
   const conversationEnd = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(false)
   const [connected, setConnected] = useState(false)
@@ -81,6 +96,78 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
   const [conversation, setConversation] = useState<ConversationEntry[]>([])
   const [muted, setMuted] = useState(false)
   const [level, setLevel] = useState(0)
+  const [history, setHistory] = useState<VoiceConversation[]>([])
+  const [historyId, setHistoryId] = useState<string | null>(null)
+  const [savedCount, setSavedCount] = useState(0)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const [historyStatus, setHistoryStatus] = useState('')
+
+  useEffect(() => {
+    fetch(`/api/conversations/voice?mode=${mode}`).then(async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      setHistory(await response.json() as VoiceConversation[])
+    }).catch((error: unknown) => setHistoryStatus(`Unable to load voice history: ${String(error)}`))
+  }, [mode])
+
+  async function openHistory(id: string) {
+    setHistoryBusy(true)
+    try {
+      const response = await fetch(`/api/conversations/voice/${encodeURIComponent(id)}/messages?mode=${mode}`)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const messages: ConversationEntry[] = await response.json()
+      setConversation(messages)
+      setSavedCount(messages.length)
+      setHistoryId(id)
+      setHistoryStatus('Conversation loaded.')
+    } catch (error) { setHistoryStatus(`Unable to load conversation: ${String(error)}`) }
+    finally { setHistoryBusy(false) }
+  }
+
+  async function saveHistory() {
+    if (historyBusy || active || savedCount >= conversation.length) return
+    if (conversation.some((item) => item.text === 'Transcribing...')) {
+      setHistoryStatus('Wait for transcription to finish before saving.')
+      return
+    }
+    setHistoryBusy(true)
+    let id = historyId
+    let count = savedCount
+    try {
+      if (!id) {
+        const title = `Voice conversation ${new Date().toLocaleString()}`
+        const response = await fetch('/api/conversations/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, mode }) })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const created: VoiceConversation = await response.json()
+        id = created.id
+        setHistoryId(id)
+        setHistory((items) => [created, ...items])
+      }
+      while (count < conversation.length) {
+        const batch = conversation.slice(count, count + 20).map(({ role, text }) => ({ role, text }))
+        const response = await fetch(`/api/conversations/voice/${encodeURIComponent(id)}/messages`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        count += batch.length
+        setSavedCount(count)
+      }
+      setHistoryStatus('Conversation saved to Azure.')
+    } catch (error) { setHistoryStatus(`Unable to save conversation: ${String(error)}. Reload before retrying to avoid duplicate messages.`) }
+    finally { setHistoryBusy(false) }
+  }
+
+  async function deleteHistory() {
+    if (!historyId || historyBusy || !window.confirm('Delete this voice conversation from Azure Foundry?')) return
+    setHistoryBusy(true)
+    try {
+      const response = await fetch(`/api/conversations/voice/${encodeURIComponent(historyId)}?mode=${mode}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      setHistory((items) => items.filter((item) => item.id !== historyId))
+      setHistoryId(null); setConversation([]); setSavedCount(0)
+      setHistoryStatus('Conversation deleted.')
+    } catch (error) { setHistoryStatus(`Unable to delete conversation: ${String(error)}`) }
+    finally { setHistoryBusy(false) }
+  }
 
   useEffect(() => () => {
     if (current.current) dispose(current.current)
@@ -93,6 +180,13 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
 
   function finish(session: Session, message: string) {
     if (current.current !== session) return
+    const interruptedId = session.sources.size > 0 ? session.playingResponse : session.responseId
+    setConversation((entries) => entries.map((entry) => {
+      if (entry.id === interruptedId && entry.role === 'assistant') return { ...entry, text: '(Assistant response interrupted)' }
+      if (session.liveVoiceIds.has(entry.id) && ![...session.transcriptMap].some(([id, voiceId]) => voiceId === entry.id && session.completedTranscripts.has(id)))
+        return { ...entry, text: '(Transcription incomplete)' }
+      return entry
+    }))
     current.current = null
     dispose(session)
     setActive(false)
@@ -104,10 +198,9 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
 
   async function start() {
     if (current.current) return
-    const session: Session = { stopped: false, sources: new Set(), nextPlayback: 0, ready: false, playbackStart: 0, playbackDuration: 0, interruptedItems: new Set(), interruptedResponses: new Set(), muted: false }
+    const session: Session = { stopped: false, sources: new Set(), nextPlayback: 0, ready: false, voiceReady: false, transcriptionReady: false, voiceTurns: [], transcriptionTurns: [], transcriptMap: new Map(), transcriptText: new Map(), transcriptPartial: new Map(), transcriptionNumber: 0, liveVoiceIds: new Set(), completedTranscripts: new Set(), playbackStart: 0, playbackDuration: 0, interruptedItems: new Set(), interruptedResponses: new Set(), muted: false }
     current.current = session
     setActive(true)
-    setConversation([])
     setStatus('Connecting and requesting microphone access...')
     try {
       session.audio = new AudioContext({ sampleRate: 24000 })
@@ -136,33 +229,92 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
           energy += sample * sample
         }
         setLevel(Math.min(1, Math.sqrt(energy / (samples.byteLength / 2)) * 6))
-        if (socket.bufferedAmount > 1024 * 1024) {
+        const transcription = session.transcriptionSocket
+        if (!transcription || transcription.readyState !== WebSocket.OPEN) return
+        if (socket.bufferedAmount > 1024 * 1024 || transcription.bufferedAmount > 1024 * 1024) {
           finish(session, 'Connection is too slow. The voice conversation has stopped.')
           return
         }
-        socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: encodeAudio(event.data) }))
+        const audio = JSON.stringify({ type: 'input_audio_buffer.append', audio: encodeAudio(event.data) })
+        socket.send(audio)
+        transcription.send(audio)
       }
       const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const transcription = new WebSocket(`${scheme}//${window.location.host}/api/voice/transcription`)
+      session.transcriptionSocket = transcription
+      function updateReady() {
+        if (!session.voiceReady || !session.transcriptionReady || session.stopped) return
+        session.ready = true
+        setConnected(true)
+        setStatus('Connected. Speak into your microphone.')
+      }
+      function syncTranscripts() {
+        while (session.voiceTurns.length && session.transcriptionTurns.length) {
+          const voiceId = session.voiceTurns.shift()!
+          const transcriptionId = session.transcriptionTurns.shift()!
+          session.transcriptMap.set(transcriptionId, voiceId)
+        }
+        for (const [transcriptionId, voiceId] of session.transcriptMap) {
+          const text = session.transcriptText.get(transcriptionId) ?? ''
+          const partial = session.transcriptPartial.get(transcriptionId) ?? ''
+          setConversation((entries) => entries.map((entry) => entry.id === voiceId ? { ...entry, text: text + partial || 'Transcribing...' } : entry))
+        }
+      }
+      transcription.onmessage = (event) => {
+        if (session.stopped) return
+        try {
+          const message = JSON.parse(String(event.data)) as { type: string; item_id?: string; delta?: string; intermediate?: string; transcript?: string; error?: { message?: string } }
+          if (message.type === 'session.created') {
+            transcription.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'mai-transcribe-2-streaming' }, turn_detection: null } } } }))
+          } else if (message.type === 'session.updated') {
+            session.transcriptionReady = true
+            updateReady()
+          } else if (message.type === 'error') {
+            finish(session, `Transcription service error: ${message.error?.message ?? 'Unknown error'}`)
+          } else if (message.type === 'input_audio_buffer.committed' || message.type.startsWith('conversation.item.input_audio_transcription.')) {
+            const id = message.item_id ?? session.activeTranscriptionId ?? `transcription-${++session.transcriptionNumber}`
+            session.activeTranscriptionId = id
+            if (!session.transcriptMap.has(id) && !session.transcriptionTurns.includes(id)) session.transcriptionTurns.push(id)
+            if (message.type === 'conversation.item.input_audio_transcription.delta') { session.transcriptText.set(id, (session.transcriptText.get(id) ?? '') + (message.delta ?? '')); session.transcriptPartial.delete(id) }
+            if (message.type === 'conversation.item.input_audio_transcription.intermediate') session.transcriptPartial.set(id, message.intermediate ?? '')
+            if (message.type === 'conversation.item.input_audio_transcription.completed') { session.transcriptText.set(id, message.transcript?.trim() || '(No speech recognized)'); session.transcriptPartial.delete(id); session.completedTranscripts.add(id); session.activeTranscriptionId = undefined }
+            if (message.type === 'conversation.item.input_audio_transcription.failed') { session.transcriptText.set(id, '(Transcription unavailable)'); session.transcriptPartial.delete(id); session.completedTranscripts.add(id); session.activeTranscriptionId = undefined }
+            syncTranscripts()
+          }
+        } catch { finish(session, 'Invalid transcription service message.') }
+      }
+      transcription.onerror = () => finish(session, 'Transcription connection failed. Check the MAI deployment and access.')
+      transcription.onclose = () => finish(session, 'Transcription connection closed.')
       const socket = new WebSocket(`${scheme}//${window.location.host}/api/voice/realtime?mode=${mode}`)
       session.socket = socket
       socket.onmessage = (event) => {
         if (session.stopped) return
         try {
-          const message = JSON.parse(String(event.data)) as { type: string; delta?: string; item_id?: string; response_id?: string; response?: { id?: string; status?: string }; error?: { message?: string } }
+          const message = JSON.parse(String(event.data)) as { type: string; delta?: string; transcript?: string; item_id?: string; response_id?: string; response?: { id?: string; status?: string }; error?: { message?: string } }
           switch (message.type) {
             case 'session.created':
               socket.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', output_modalities: ['audio'], audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, turn_detection: { type: 'server_vad', interrupt_response: true, create_response: true } }, output: { format: { type: 'audio/pcm', rate: 24000 } } } } }))
               break
             case 'session.updated':
-              session.ready = true
-              setConnected(true)
-              setStatus('Connected. Speak into your microphone.')
+              for (const entry of conversation.slice(0, savedCount)) {
+                socket.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: entry.role,
+                  content: [{ type: entry.role === 'user' ? 'input_text' : 'output_text', text: entry.text }] } }))
+              }
+              session.voiceReady = true
+              updateReady()
               break
             case 'input_audio_buffer.speech_started':
               setStatus('Listening...')
-              {
-                const id = `user-${++entryNumber.current}`
-                setConversation((entries) => [...entries, { id, role: 'user', text: 'Voice message' }])
+              if (session.responseId || (session.sources.size > 0 && session.playingResponse)) {
+                const interruptedId = session.responseId ?? session.playingResponse
+                setConversation((entries) => entries.map((entry) => entry.id === interruptedId ? { ...entry, text: '(Assistant response interrupted)' } : entry))
+              }
+              if (message.item_id) {
+                const id = message.item_id
+                session.liveVoiceIds.add(id)
+                setConversation((entries) => entries.some((entry) => entry.id === id) ? entries : [...entries, { id, role: 'user', text: 'Transcribing...' }])
+                session.voiceTurns.push(id)
+                syncTranscripts()
               }
               if (session.responseId) session.interruptedResponses.add(session.responseId)
               if (session.playingItem && session.audio && session.sources.size > 0) {
@@ -175,10 +327,12 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
               break
             case 'input_audio_buffer.speech_stopped':
               setStatus('Thinking...')
+              if (transcription.readyState === WebSocket.OPEN) transcription.send(JSON.stringify({ type: 'input_audio_buffer.commit' }))
               break
             case 'response.output_audio.delta':
               if (message.delta && message.item_id && !session.interruptedItems.has(message.item_id) && (!message.response_id || !session.interruptedResponses.has(message.response_id))) {
                 setStatus('Speaking. You can interrupt at any time.')
+                session.playingResponse = message.response_id
                 playAudio(session, message.delta, message.item_id)
               }
               break
@@ -235,7 +389,7 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
         <p className="voice-hint">{connected ? 'Speak naturally. You can interrupt at any time.' : 'Connect and allow microphone access to start.'}</p>
         {mode === 'personal' && <p className="voice-suggestion">Try saying: “Use the daily wellbeing tip tool to give me today’s tip.”</p>}
         <div className="voice-controls">
-          <button className={active ? 'voice-end' : 'voice-connect'} type="button" onClick={() => active && current.current ? finish(current.current, 'Voice conversation stopped.') : void start()}>
+          <button className={active ? 'voice-end' : 'voice-connect'} type="button" disabled={!active && (historyBusy || conversation.length > savedCount)} onClick={() => active && current.current ? finish(current.current, 'Voice conversation stopped.') : void start()}>
             {active ? 'End conversation' : 'Start conversation'}
           </button>
           {active && <button className="voice-mute" type="button" disabled={!connected} aria-pressed={muted} onClick={() => {
@@ -245,11 +399,30 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
         setMuted(session.muted)
         if (session.muted) setLevel(0)
         if (session.muted && session.socket?.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify({ type: 'input_audio_buffer.clear' }))
+        if (session.muted && session.transcriptionSocket?.readyState === WebSocket.OPEN) session.transcriptionSocket.send(JSON.stringify({ type: 'input_audio_buffer.clear' }))
           }}>{muted ? 'Unmute' : 'Mute mic'}</button>}
         </div>
       </div>
       <div className="conversation">
         <div className="conversation-heading"><div><p className="eyebrow">LIVE SESSION</p><h3>Conversation</h3></div><span>Current session</span></div>
+        <label htmlFor="voice-history">Past voice conversations</label>
+        <select id="voice-history" disabled={active || historyBusy} value={historyId ?? ''} onChange={(event) => {
+          if (conversation.length > savedCount && !window.confirm('Discard the unsaved transcript?')) return
+          if (event.target.value) void openHistory(event.target.value)
+          else { setHistoryId(null); setConversation([]); setSavedCount(0); setHistoryStatus('') }
+        }}>
+          <option value="">New conversation</option>
+          {history.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+        <div className="voice-controls">
+          <button type="button" disabled={active || historyBusy} onClick={() => {
+            if (conversation.length > savedCount && !window.confirm('Discard the unsaved transcript?')) return
+            setHistoryId(null); setConversation([]); setSavedCount(0); setHistoryStatus('')
+          }}>New conversation</button>
+          <button type="button" disabled={active || historyBusy || savedCount >= conversation.length} onClick={() => void saveHistory()}>Save transcript</button>
+          <button type="button" disabled={active || historyBusy || !historyId} onClick={() => void deleteHistory()}>Delete conversation</button>
+        </div>
+        <p aria-live="polite">{historyStatus}</p>
         <div className="conversation-list" aria-label="Conversation history">
           {conversation.length === 0 ? <p className="conversation-empty">Your conversation will appear here once you start talking.</p> : conversation.map((entry) => (
             <div className={`conversation-entry ${entry.role}`} key={entry.id}>
@@ -259,8 +432,9 @@ export default function RealtimeVoice({ mode }: { mode: 'work' | 'personal' }) {
           ))}
           <div ref={conversationEnd} />
         </div>
-        <p className="conversation-note">Assistant captions are shown as they arrive. Your voice messages are not transcribed here.</p>
+        <p className="conversation-note">Save the transcript after ending the session to store it in Azure and resume it later. Transcriptions may contain errors; interrupted assistant responses are marked without their text.</p>
       </div>
     </section>
   )
 }
+

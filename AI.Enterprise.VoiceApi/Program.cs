@@ -23,4 +23,6 @@ var app = builder.Build();
 app.UseWebSockets();
 app.MapDefaultEndpoints();
 app.MapGet("/api/voice/realtime", RealtimeWebSocket.HandleAsync);
+app.MapGet("/api/voice/transcription", TranscriptionWebSocket.HandleAsync);
 app.Run();
+

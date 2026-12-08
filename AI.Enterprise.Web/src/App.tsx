@@ -1,8 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import RealtimeVoice from './RealtimeVoice'
 
 type Mode = 'work' | 'personal'
-type ChatEntry = { role: 'user' | 'assistant'; text: string }
 
 type Agent = {
   id: string
@@ -16,43 +15,129 @@ type Agent = {
   useMcpTools: boolean
 }
 
+type Conversation = { id: string; title: string; createdAt: number }
+type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string }
+
+async function ensureSuccess(response: Response) {
+  if (response.ok) return
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('Retry-After')
+    throw new Error(`Azure Foundry is rate limited.${retryAfter ? ` Try again in ${retryAfter} seconds.` : ' Try again later.'} If this continues, check the deployment quota.`)
+  }
+  throw new Error(`HTTP ${response.status}`)
+}
+
 function App() {
   const [message, setMessage] = useState('')
   const [mode, setMode] = useState<Mode>('work')
-  const [conversations, setConversations] = useState<Record<Mode, ChatEntry[]>>({ work: [], personal: [] })
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [chatStatus, setChatStatus] = useState('')
   const [pending, setPending] = useState(false)
-  const [chatErrors, setChatErrors] = useState<Record<Mode, string>>({ work: '', personal: '' })
   const [view, setView] = useState<'chat' | 'agents'>('chat')
   const [agents, setAgents] = useState<Agent[]>([])
   const [agent, setAgent] = useState<Agent | null>(null)
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
 
-  async function sendMessage() {
-    const text = message.trim()
-    if (!text || pending) return
-    const selectedMode = mode
-    const history = conversations[selectedMode].slice(-50)
+  async function loadMessages(id: string) {
+    const response = await fetch(`/api/conversations/${encodeURIComponent(id)}/messages?mode=${mode}`)
+    await ensureSuccess(response)
+    setMessages(await response.json() as ChatMessage[])
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/conversations?mode=${mode}`).then(async (response) => {
+      await ensureSuccess(response)
+      const items = await response.json() as Conversation[]
+      if (!cancelled) setConversations(items)
+    }).catch((error: unknown) => { if (!cancelled) setChatStatus(`Error loading conversations: ${String(error)}`) })
+    return () => { cancelled = true }
+  }, [mode])
+
+  function changeMode(next: Mode) {
+    if (pending || mode === next) return
+    setMode(next)
+    setConversationId(null)
+    setConversations([])
+    setMessages([])
     setMessage('')
-    setChatErrors((current) => ({ ...current, [selectedMode]: '' }))
-    setConversations((current) => ({ ...current, [selectedMode]: [...current[selectedMode], { role: 'user', text }] }))
+    setChatStatus('')
+  }
+
+  async function openConversation(id: string) {
     setPending(true)
+    setChatStatus('Loading conversation...')
     try {
-      const response = await fetch('/api/text', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, mode: selectedMode, history }),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const data: { message: string } = await response.json()
-      setConversations((current) => ({ ...current, [selectedMode]: [...current[selectedMode], { role: 'assistant', text: data.message }] }))
+      await loadMessages(id)
+      setConversationId(id)
+      setChatStatus('')
     } catch (error) {
-      setChatErrors((current) => ({ ...current, [selectedMode]: `Unable to send the message: ${String(error)}` }))
+      setChatStatus(`Error loading conversation: ${String(error)}`)
     } finally {
       setPending(false)
     }
   }
 
+  async function deleteConversation() {
+    if (!conversationId || pending) return
+    const id = conversationId
+    const title = conversations.find((item) => item.id === id)?.title ?? 'this conversation'
+    if (!window.confirm(`Delete "${title}"? This removes the conversation from Azure Foundry.`)) return
+    setPending(true)
+    setChatStatus('Deleting conversation...')
+    try {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(id)}?mode=${mode}`, { method: 'DELETE' })
+      await ensureSuccess(response)
+      setConversations((current) => current.filter((item) => item.id !== id))
+      setConversationId(null)
+      setMessages([])
+      setChatStatus('Conversation deleted.')
+    } catch (error) {
+      setChatStatus(`Error deleting conversation: ${String(error)}`)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function sendMessage() {
+    const text = message.trim()
+    if (!text || pending) return
+    setPending(true)
+    setChatStatus('Sending...')
+    let id = conversationId
+    try {
+      if (!id) {
+        const created = await fetch('/api/conversations', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: text, mode }),
+        })
+        await ensureSuccess(created)
+        const conversation: Conversation = await created.json()
+        id = conversation.id
+        setConversationId(id)
+        setConversations((current) => [conversation, ...current])
+      }
+      const response = await fetch('/api/text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, conversationId: id, mode }),
+      })
+      await ensureSuccess(response)
+      const data: { agentName: string } = await response.json()
+      setMessage('')
+      await loadMessages(id)
+      setChatStatus(`Handled by: ${data.agentName}`)
+    } catch (error) {
+      if (id) {
+        try { await loadMessages(id) } catch { /* Keep the last visible messages. */ }
+      }
+      setChatStatus(`Error sending message: ${String(error)}. Check the conversation before retrying.`)
+    } finally {
+      setPending(false)
+    }
+  }
   async function openAgents() {
     setView('agents')
     setStatus('Loading...')
@@ -100,22 +185,38 @@ function App() {
       {view === 'chat' ? (
         <section>
           <div className="mode-selector" role="group" aria-label="Conversation mode">
-            <button type="button" aria-pressed={mode === 'work'} onClick={() => { if (mode !== 'work') setMessage(''); setMode('work') }}>Work</button>
-            <button type="button" aria-pressed={mode === 'personal'} onClick={() => { if (mode !== 'personal') setMessage(''); setMode('personal') }}>Personal</button>
+            <button type="button" disabled={pending} aria-pressed={mode === 'work'} onClick={() => changeMode('work')}>Work</button>
+            <button type="button" disabled={pending} aria-pressed={mode === 'personal'} onClick={() => changeMode('personal')}>Personal</button>
           </div>
           <p className="mode-description">{mode === 'work' ? 'Work conversations can use company tools.' : 'Personal conversations can use model knowledge, internet search, and a daily wellbeing tip.'}</p>
           <RealtimeVoice key={mode} mode={mode} />
-          <details className="text-chat" open>
-          <summary>Text conversation</summary>
-          <div className="conversation-list" aria-label={`${mode} text conversation`}>
-            {conversations[mode].length === 0 ? <p className="conversation-empty">Start a {mode} conversation below.</p> : conversations[mode].map((entry, index) => <div className={`conversation-entry ${entry.role}`} key={index}><div><strong>{entry.role === 'user' ? 'You' : 'Assistant'}</strong><p>{entry.text}</p></div></div>)}
-          </div>
-          {mode === 'personal' && <button className="suggestion" type="button" onClick={() => setMessage('Please use the daily wellbeing tip tool to give me today’s tip.')}>Try a daily wellbeing tip</button>}
-          <label htmlFor="message">Message</label>
-          <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
-          <button type="button" disabled={!message.trim() || pending} onClick={() => void sendMessage()}>Send</button>
-          <p aria-live="polite">{chatErrors[mode] || (pending ? 'Waiting for a response...' : '')}</p>
-          </details>
+          <section className="text-chat" aria-label="Text conversations">
+            <div className="text-chat-heading">
+              <h2>Text conversations</h2>
+              <button type="button" disabled={pending} onClick={() => { setConversationId(null); setMessages([]); setChatStatus('') }}>New conversation</button>
+            </div>
+            <label htmlFor="conversation-picker">Past conversations</label>
+            <select id="conversation-picker" disabled={pending} value={conversationId ?? ''} onChange={(event) => {
+              if (event.target.value) void openConversation(event.target.value)
+              else { setConversationId(null); setMessages([]); setChatStatus('') }
+            }}>
+              <option value="">New conversation</option>
+              {conversations.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+            <button type="button" disabled={!conversationId || pending} onClick={deleteConversation}>Delete conversation</button>
+            <div className="conversation-list" aria-label="Text conversation messages">
+              {messages.length === 0 && <p className="conversation-empty">Start a conversation or select one from the list.</p>}
+              {messages.map((item) => <div className={`conversation-entry ${item.role}`} key={item.id}>
+                <div className="entry-avatar">{item.role === 'user' ? 'YOU' : 'AI'}</div>
+                <div><strong>{item.role === 'user' ? 'You' : 'Assistant'}</strong><p>{item.text}</p></div>
+              </div>)}
+            </div>
+            {mode === 'personal' && <button className="suggestion" type="button" onClick={() => setMessage('Please use the daily wellbeing tip tool to give me today’s tip.')}>Try a daily wellbeing tip</button>}
+            <label htmlFor="message">Message</label>
+            <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
+            <button type="button" disabled={!message.trim() || pending} onClick={sendMessage}>Send</button>
+            <p aria-live="polite">{chatStatus}</p>
+          </section>
         </section>
       ) : (
         <section>
@@ -153,3 +254,4 @@ function App() {
 }
 
 export default App
+

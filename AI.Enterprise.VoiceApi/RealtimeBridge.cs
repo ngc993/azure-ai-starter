@@ -62,8 +62,15 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
     {
         var node = JsonNode.Parse(bytes) ?? throw new InvalidDataException("Invalid client event.");
         var type = node["type"]?.GetValue<string>();
-        if (type is not ("session.update" or "input_audio_buffer.append" or "input_audio_buffer.clear" or "conversation.item.truncate"))
+        if (type is not ("session.update" or "input_audio_buffer.append" or "input_audio_buffer.clear" or "conversation.item.truncate" or "conversation.item.create"))
             throw new InvalidDataException("Unsupported client event.");
+        if (type == "conversation.item.create")
+        {
+            var item = node["item"];
+            if (item?["type"]?.GetValue<string>() != "message" || item["role"]?.GetValue<string>() is not ("user" or "assistant") || item["content"] is not JsonArray content ||
+                content.Count != 1 || content[0]?["type"]?.GetValue<string>() != (item["role"]?.GetValue<string>() == "user" ? "input_text" : "output_text") || content[0]?["text"]?.GetValue<string>() is not { Length: > 0 and <= 20000 })
+                throw new InvalidDataException("Invalid conversation item.");
+        }
         if (type != "session.update") return bytes;
         if (node["session"] is not JsonObject session) throw new InvalidDataException("Invalid session update.");
         session["instructions"] = mode == "work"

@@ -1,4 +1,4 @@
 namespace AI.Enterprise.Core;
 
-public sealed record ChatTurn(string Role, string Text);
-public sealed record ChatRequest(string? Message, string? Mode, ChatTurn[]? History);
+public sealed record ChatRequest(string? Message, string? ConversationId, string? Mode);
+public sealed record CreateConversationRequest(string? Title, string? Mode);

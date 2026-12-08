@@ -65,3 +65,5 @@ textarea { min-height: 6rem; }
 .mode-description { color: #77727c; font-size: 13px; margin: 12px 0 20px; }
 .text-chat .suggestion { color: #5c499a; background: #f5f1ff; border-color: #e5dcfa; }
 .voice-suggestion { max-width: 380px; margin: -8px 0 22px; color: #716789; font-size: 12px; line-height: 1.5; }
+.text-chat-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.text-chat-heading h2 { font-size: 18px; margin: 0; }
