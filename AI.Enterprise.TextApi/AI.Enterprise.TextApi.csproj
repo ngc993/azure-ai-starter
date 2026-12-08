@@ -5,13 +5,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <UserSecretsId>acc2831b-8784-428d-bb91-15c9082e51cc</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\AI.Enterprise.Agents\AI.Enterprise.Agents.csproj" />
     <ProjectReference Include="..\AI.Enterprise.Core\AI.Enterprise.Core.csproj" />
     <ProjectReference Include="..\AI.Enterprise.ServiceDefaults\AI.Enterprise.ServiceDefaults.csproj" />
   </ItemGroup>

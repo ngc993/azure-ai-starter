@@ -7,6 +7,10 @@ server {
         proxy_pass ${TEXT_API_URL};
     }
 
+    location /api/agents {
+        proxy_pass ${TEXT_API_URL};
+    }
+
     location /api/voice {
         proxy_pass ${VOICE_API_URL};
     }

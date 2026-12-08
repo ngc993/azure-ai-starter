@@ -1,30 +1,32 @@
 using Aspire.Hosting.Foundry;
+using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 
 var builder = DistributedApplication.CreateBuilder(args);
+var agentSettings = builder.Configuration.GetSection("Agents:EnterpriseAssistant");
+var deploymentName = agentSettings["DeploymentName"] ?? "gpt-61-terra";
 
 builder.AddAzureContainerAppEnvironment("azure");
 var foundry = builder.AddFoundry("foundry");
 var foundryProject = foundry.AddProject("ai-enterprise");
-var model = foundryProject.AddModelDeployment("gpt-61-terra", FoundryModel.OpenAI.Gpt61Terra);
+var model = foundryProject.AddModelDeployment(deploymentName, FoundryModel.OpenAI.Gpt61Terra);
+var database = builder.AddPostgres("postgres")
+    .WithDataVolume()
+    .AddDatabase("agentdb");
+var cache = builder.AddRedis("agentcache");
+var tenantId = builder.Configuration["Azure:TenantId"];
 
 var mcpServer = builder.AddDotnetProject("ai-enterprise-mcpserver", "../AI.Enterprise.McpServer/AI.Enterprise.McpServer.csproj")
     .WithReference(foundryProject)
     .WithReference(model)
-    .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
-    .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["Telemetry:CaptureMessageContent"] ?? "false");
-var tenantId = builder.Configuration["Azure:TenantId"];
+    .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default");
+var textApi = AddAgentApi("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj");
+var voiceApi = AddAgentApi("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj");
+
 if (!string.IsNullOrWhiteSpace(tenantId))
 {
     mcpServer.WithEnvironment("Foundry__TenantId", tenantId);
 }
-var textApi = builder.AddDotnetProject("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj")
-    .WithReference(foundryProject)
-    .WithReference(model)
-    .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
-var voiceApi = builder.AddDotnetProject("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj")
-    .WithReference(foundryProject)
-    .WithReference(model)
-    .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
 
 builder.AddViteApp("ai-enterprise-web", "../AI.Enterprise.Web")
     .WithEnvironment("TEXT_API_URL", textApi.GetEndpoint("http"))
@@ -33,3 +35,35 @@ builder.AddViteApp("ai-enterprise-web", "../AI.Enterprise.Web")
     .PublishAsDockerFile();
 
 builder.Build().Run();
+
+IResourceBuilder<DotnetProjectResource> AddAgentApi(string name, string projectPath)
+{
+    var api = builder.AddDotnetProject(name, projectPath)
+        .WithReference(database)
+        .WaitFor(database)
+        .WithReference(cache)
+        .WaitFor(cache)
+        .WithReference(foundryProject)
+        .WithReference(model)
+        .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
+        .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] ?? "false")
+        .WithEnvironment("MCP_URL", mcpServer.GetEndpoint("http"));
+
+    foreach (var agentSection in builder.Configuration.GetSection("Agents").GetChildren())
+    {
+        foreach (var setting in agentSection.GetChildren())
+        {
+            if (setting.Value is { } value)
+            {
+                api.WithEnvironment($"Agents__{agentSection.Key}__{setting.Key}", value);
+            }
+        }
+    }
+
+    if (!string.IsNullOrWhiteSpace(tenantId))
+    {
+        api.WithEnvironment("Foundry__TenantId", tenantId);
+    }
+
+    return api;
+}
