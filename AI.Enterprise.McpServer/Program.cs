@@ -13,10 +13,10 @@ builder.Services.AddSingleton<AIAgent>(services =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();
     var connectionString = configuration.GetConnectionString("ai-enterprise")
-        ?? throw new InvalidOperationException("Connessione al progetto Foundry non configurata.");
+        ?? throw new InvalidOperationException("The Foundry project connection is not configured.");
     var connection = new DbConnectionStringBuilder { ConnectionString = connectionString };
     var endpoint = connection["Endpoint"]?.ToString()
-        ?? throw new InvalidOperationException("Endpoint del progetto Foundry non configurato.");
+        ?? throw new InvalidOperationException("The Foundry project endpoint is not configured.");
 
     TokenCredential credential = configuration["Foundry:CredentialSource"] switch
     {
@@ -25,14 +25,14 @@ builder.Services.AddSingleton<AIAgent>(services =>
             TenantId = configuration["Foundry:TenantId"]
         }),
         null or "Default" => new DefaultAzureCredential(),
-        var source => throw new InvalidOperationException($"Sorgente credenziali Foundry non supportata: {source}.")
+        var source => throw new InvalidOperationException($"Unsupported Foundry credential source: {source}.")
     };
 
     return new AIProjectClient(new Uri(endpoint), credential)
         .AsAIAgent(
             model: "gpt-61-terra",
             name: "EnterpriseAssistant",
-            instructions: "Sei un assistente utile e conciso.",
+            instructions: "You are a helpful and concise assistant.",
             clientFactory: client => client.AsBuilder()
                 .UseOpenTelemetry(sourceName: "Experimental.Microsoft.Extensions.AI")
                 .Build())
@@ -50,7 +50,7 @@ app.Run();
 [McpServerToolType]
 public static class ChatTools
 {
-    [McpServerTool(Name = "ask"), Description("Invia un messaggio all'assistente.")]
+    [McpServerTool(Name = "ask"), Description("Send a message to the assistant.")]
     public static async Task<string> Ask(string message, AIAgent agent, CancellationToken cancellationToken)
     {
         var response = await agent.RunAsync(message, cancellationToken: cancellationToken);

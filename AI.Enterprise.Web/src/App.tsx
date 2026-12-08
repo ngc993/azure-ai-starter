@@ -10,7 +10,7 @@ function App() {
   async function sendMessage(api: Api) {
     if (!message.trim()) return
     setPending(api)
-    setResults((current) => ({ ...current, [api]: 'Attendere...' }))
+    setResults((current) => ({ ...current, [api]: 'Please wait...' }))
     try {
       const response = await fetch(`/api/${api}`, {
         method: 'POST',
@@ -21,7 +21,7 @@ function App() {
       const data: { message: string } = await response.json()
       setResults((current) => ({ ...current, [api]: data.message }))
     } catch (error) {
-      setResults((current) => ({ ...current, [api]: `Errore: ${String(error)}` }))
+      setResults((current) => ({ ...current, [api]: `Error: ${String(error)}` }))
     } finally {
       setPending(null)
     }
@@ -30,12 +30,12 @@ function App() {
   return (
     <main>
       <h1>AI Enterprise</h1>
-      <label htmlFor="message">Messaggio</label>
+      <label htmlFor="message">Message</label>
       <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
       {(['text', 'voice'] as const).map((api) => (
         <section key={api}>
           <button type="button" disabled={!message.trim() || pending !== null} onClick={() => sendMessage(api)}>
-            Invia a {api} API
+            Send to {api} API
           </button>
           <p aria-live="polite">{results[api]}</p>
         </section>

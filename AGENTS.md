@@ -1,39 +1,41 @@
-# Workflow di sviluppo obbligatorio
+# Mandatory development workflow
 
-Le seguenti regole sono obbligatorie per tutti gli agenti.
+The following rules are mandatory for all agents.
 
-1. Partire dalla versione aggiornata di `dev` e creare un branch dedicato con nome descrittivo e prefisso `feat/`, `fix/` o `refactor/`. Non modificare direttamente `dev` o `main`.
-2. Implementare le modifiche, quindi presentare un breve summary e informazioni utili per testare le changes. Spiegare all'utente come osservare e verificare il cambiamento.
-3. Proporre i test descrivendone scopo e comandi. Attendere l'approvazione esplicita prima di scrivere, modificare o eseguire test, suite o altre verifiche manuali o automatiche; l'approvazione dell'implementazione non autorizza i test. Se autorizzati, eseguirli e presentarne i risultati.
-4. Attendere un'approvazione esplicita distinta prima del merge del branch su `dev`; senza approvazione, fermarsi. Gestire le richieste di modifica nello stesso branch e sottoporle nuovamente ad approvazione.
-5. Dopo l'eventuale merge su `dev`, terminare l'attività. La Pull Request da `dev` a `main` è creata manualmente dall'utente: gli agenti non devono crearla, approvarla né eseguirne il merge.
+1. Start from the updated `dev` branch and create a dedicated branch with a descriptive name prefixed with `feat/`, `fix/`, or `refactor/`. Do not modify `dev` or `main` directly.
+2. Implement the changes, then provide a short summary and useful information for testing them. Explain how the user can observe and verify the change.
+3. Propose tests, describing their purpose and commands. Wait for explicit approval before writing, modifying, or running tests, test suites, or any other manual or automated checks; implementation approval does not authorize tests. If authorized, run them and report the results.
+4. Wait for separate explicit approval before merging the branch into `dev`; stop if approval is not given. Address change requests on the same branch and submit them for approval again.
+5. After any merge into `dev`, end the agent's work. The user manually creates the pull request from `dev` to `main`; agents must not create, approve, or merge it.
 
-Il silenzio non è approvazione; ogni autorizzazione vale solo per l'operazione e l'intervento specifici. Non aggirare questi passaggi tramite script, automazioni o altri agenti. Aggiornare o rimuovere eventuali istruzioni operative incompatibili in `AGENTS.md`, preservando quelle non in conflitto.
+Silence is not approval; each authorization applies only to its specific operation and change. Do not bypass these approval steps through scripts, automation, or other agents. Update or remove conflicting operational instructions in `AGENTS.md` while preserving instructions that do not conflict.
 
-## Orientamento nella soluzione
+Write repository content, including code comments, documentation, configuration placeholders, and user-facing text, in English.
 
-- La solution è `AI.Enterprise.slnx`; consultarla per l'elenco effettivo dei progetti nel branch corrente. Prima di iniziare, controllare `git status` e gli eventuali worktree: possono esserci modifiche dell'utente non committate da preservare.
-- `AI.Enterprise.AppHost/AppHost.cs` orchestra le risorse Aspire. È il punto di partenza per aggiungere servizi e configurare indirizzi, dipendenze e variabili d'ambiente. `aspire.config.json` indica il progetto AppHost.
-- `AI.Enterprise.Core` contiene la logica condivisa; evitare di legarla all'hosting o all'interfaccia utente.
-- `AI.Enterprise.TextApi` e `AI.Enterprise.VoiceApi` sono API ASP.NET Core indipendenti; i rispettivi `Program.cs` definiscono gli endpoint. La Voice API accetta attualmente testo, senza acquisizione o generazione audio.
-- `AI.Enterprise.ServiceDefaults/Extensions.cs` raccoglie la configurazione condivisa Aspire: telemetria, service discovery, resilienza e health check.
-- `AI.Enterprise.Web` è il frontend React, TypeScript e Vite. `src/App.tsx` contiene la pagina; `vite.config.ts` configura il proxy di sviluppo. `package.json` e `package-lock.json` gestiscono le dipendenze npm.
-- `AI.Enterprise.McpServer` espone il tool MCP `ask` su `/mcp`, chiamato dalle due API; usa Microsoft Agent Framework e il progetto Foundry per interrogare il modello. Verificare sempre lo stato effettivo nel branch corrente.
+## Solution overview
 
-## Flusso e configurazione
+- The solution is `AI.Enterprise.slnx`; consult it for the projects actually present on the current branch. Before starting, check `git status` and any worktrees: the user may have uncommitted changes that must be preserved.
+- `AI.Enterprise.AppHost/AppHost.cs` orchestrates Aspire resources. Start here to add services and configure addresses, dependencies, and environment variables. `aspire.config.json` identifies the AppHost project.
+- `AI.Enterprise.Core` contains shared logic; avoid coupling it to hosting or the user interface.
+- `AI.Enterprise.TextApi` and `AI.Enterprise.VoiceApi` are independent ASP.NET Core APIs; their respective `Program.cs` files define their endpoints. The Voice API currently accepts text and does not capture or generate audio.
+- `AI.Enterprise.ServiceDefaults/Extensions.cs` contains shared Aspire configuration: telemetry, service discovery, resilience, and health checks.
+- `AI.Enterprise.Web` is the React, TypeScript, and Vite frontend. `src/App.tsx` contains the page; `vite.config.ts` configures the development proxy. `package.json` and `package-lock.json` manage npm dependencies.
+- `AI.Enterprise.McpServer` exposes the MCP tool `ask` at `/mcp`, which both APIs call; it uses Microsoft Agent Framework and the Foundry project to query the model. Always check the actual state on the current branch.
 
-- In sviluppo React chiama `/api/text` e `/api/voice` attraverso il proxy Vite. `TEXT_API_URL` e `VOICE_API_URL` vengono forniti dall'AppHost; senza di esse Vite usa rispettivamente `http://localhost:5261` e `http://localhost:5063`. Questi indirizzi di fallback richiedono API avviate separatamente.
-- L'AppHost passa `MCP_URL` alle API e i riferimenti Foundry ai servizi. Le richieste attraversano React, API e MCP; l'agente usa il progetto Foundry e il deployment `gpt-61-terra`. Le chiamate reali richiedono credenziali e risorse Azure e possono generare costi.
-- `Directory.Build.props` contiene impostazioni comuni, incluso il target .NET e il trattamento dei warning come errori. Le versioni NuGet sono centralizzate in `Directory.Packages.props`: aggiungere lì le versioni e usare `PackageReference` senza versione nei progetti.
-- `.github/dependabot.yml` e `.github/workflows/` contengono le configurazioni di aggiornamento dipendenze e automazione. Verificarne il contenuto nel branch corrente prima di basarsi su trigger o destinazioni; le modifiche locali non committate potrebbero non essere incluse nel branch di lavoro.
-- Se sono presenti i file di pubblicazione del frontend, `Dockerfile` e `nginx.conf.template` servono la build React e inoltrano le chiamate alle API nel container. Il proxy di Vite vale per lo sviluppo, non per la pubblicazione.
+## Flow and configuration
 
-## Comandi di riferimento
+- In development, React calls `/api/text` and `/api/voice` through the Vite proxy. The AppHost provides `TEXT_API_URL` and `VOICE_API_URL`; without them Vite uses `http://localhost:5261` and `http://localhost:5063`, respectively. These fallback addresses require the APIs to be started separately.
+- The AppHost passes `MCP_URL` to the APIs and Foundry references to the services. Requests pass through React, the APIs, and MCP; the agent uses the Foundry project and the `gpt-61-terra` deployment. Real calls require Azure credentials and resources and may incur costs.
+- `Directory.Build.props` contains shared settings, including the .NET target and treating warnings as errors. NuGet versions are centrally managed in `Directory.Packages.props`: add versions there and use versionless `PackageReference` entries in projects.
+- `.github/dependabot.yml` and `.github/workflows/` contain dependency update and automation settings. Check their contents on the current branch before relying on triggers or destinations; uncommitted local changes may not be included in the working branch.
+- If frontend publishing files are present, `Dockerfile` and `nginx.conf.template` serve the React build and forward API requests in the container. The Vite proxy is for development, not publishing.
 
-Eseguire i comandi dalla radice del repository, salvo diversa indicazione. Prima di avviare processi, controllare se l'app è già in esecuzione: su Windows i processi attivi possono bloccare DLL o file in `node_modules`. Non interrompere processi dell'utente senza autorizzazione.
+## Reference commands
 
-- Avvio locale tramite Aspire: `dotnet run --project AI.Enterprise.AppHost --launch-profile https`.
-- Frontend autonomo: in `AI.Enterprise.Web`, usare `npm ci` e poi `npm run dev`. Il proxy ha bisogno delle API raggiungibili agli indirizzi configurati.
-- Build .NET: `dotnet build AI.Enterprise.slnx` oppure `dotnet build AI.Enterprise.AppHost/AI.Enterprise.AppHost.csproj` per l'AppHost e le sue dipendenze.
-- Frontend: in `AI.Enterprise.Web`, `npm run build` compila TypeScript e genera `dist`; `npm run lint` esegue oxlint.
-- Per verificare il flusso, proporre all'utente l'avvio di Aspire e l'uso di entrambi i pulsanti nella pagina React. I comandi riportati sono riferimenti, non autorizzazioni a eseguirli.
+Run commands from the repository root unless otherwise specified. Before starting processes, check whether the app is already running: on Windows, active processes can lock DLLs or files in `node_modules`. Do not stop the user's processes without authorization.
+
+- Start locally with Aspire: `dotnet run --project AI.Enterprise.AppHost --launch-profile https`.
+- Standalone frontend: in `AI.Enterprise.Web`, use `npm ci` followed by `npm run dev`. The proxy requires the APIs to be reachable at the configured addresses.
+- .NET build: `dotnet build AI.Enterprise.slnx`, or `dotnet build AI.Enterprise.AppHost/AI.Enterprise.AppHost.csproj` for the AppHost and its dependencies.
+- Frontend: in `AI.Enterprise.Web`, `npm run build` compiles TypeScript and generates `dist`; `npm run lint` runs oxlint.
+- To verify the flow, propose starting Aspire and using both buttons on the React page. The commands listed here are references, not authorization to run them.
