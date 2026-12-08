@@ -10,11 +10,13 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Azure.AppContainers" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\AI.Enterprise.McpServer\AI.Enterprise.McpServer.csproj" />
     <ProjectReference Include="..\AI.Enterprise.TextApi\AI.Enterprise.TextApi.csproj" />
     <ProjectReference Include="..\AI.Enterprise.VoiceApi\AI.Enterprise.VoiceApi.csproj" />
   </ItemGroup>

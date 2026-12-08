@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <ProjectReference Include="..\AI.Enterprise.Core\AI.Enterprise.Core.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.ServiceDefaults\AI.Enterprise.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>
