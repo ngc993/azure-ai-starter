@@ -58,3 +58,5 @@ textarea { min-height: 6rem; }
 [aria-live='polite'] { white-space: pre-wrap; }
 @media (max-width: 560px) { main { padding: 22px 16px 48px; } .voice-header { padding: 24px 20px 0; } .conversation { padding: 22px 20px; } .voice-header h2 { font-size: 27px; } .voice-stage { padding-top: 42px; } }
 @media (prefers-reduced-motion: reduce) { .voice-bars span { transition: none; } }
+.text-chat-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.text-chat-heading h2 { font-size: 18px; margin: 0; }

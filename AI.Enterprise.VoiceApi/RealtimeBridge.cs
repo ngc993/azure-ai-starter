@@ -58,7 +58,7 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         }
     }
 
-    private static byte[] ConfigureTools(byte[] bytes)
+    private byte[] ConfigureTools(byte[] bytes)
     {
         var node = JsonNode.Parse(bytes);
         if (node?["type"]?.GetValue<string>() != "session.update" || node["session"] is not JsonObject session) return bytes;
