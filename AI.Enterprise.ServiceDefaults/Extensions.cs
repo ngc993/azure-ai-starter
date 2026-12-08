@@ -57,11 +57,13 @@ public static class Extensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    .AddMeter("Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*");
             })
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
+                    .AddSource("Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*")
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
                         tracing.Filter = context =>
