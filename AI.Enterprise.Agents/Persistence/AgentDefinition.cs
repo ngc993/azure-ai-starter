@@ -1,16 +1,5 @@
 namespace AI.Enterprise.Agents.Persistence;
 
-public sealed record AgentDefinition(
-    string Id,
-    string Name,
-    string Description,
-    string SystemPrompt,
-    string DeploymentName,
-    string Kind,
-    bool Enabled,
-    bool UseGreetingMiddleware,
-    bool UseMcpTools);
-
 public sealed record UpdateAgentRequest(
     string? Name,
     string? Description,
@@ -18,4 +7,13 @@ public sealed record UpdateAgentRequest(
     string? DeploymentName,
     bool Enabled,
     bool UseGreetingMiddleware,
-    bool UseMcpTools);
+    bool UseMcpTools,
+    string? Icon = null,
+    string? Mode = null,
+    string? Access = null,
+    string[]? AllowedGroupIds = null);
+
+public static class AgentIcons
+{
+    public static bool IsValid(string icon) => icon is "bot" or "briefcase" or "code" or "compass" or "globe" or "lightbulb" or "shield" or "sparkles" or "headphones" or "branch";
+}

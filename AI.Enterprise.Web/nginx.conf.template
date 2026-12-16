@@ -3,15 +3,31 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    location /api/identity {
+        proxy_pass ${TEXT_API_URL};
+    }
+
+    location /api/profile {
+        proxy_pass ${TEXT_API_URL};
+        client_max_body_size 2m;
+    }
+
     location /api/text {
         proxy_pass ${TEXT_API_URL};
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
     }
 
     location /api/conversations {
         proxy_pass ${TEXT_API_URL};
+        client_max_body_size 6m;
     }
 
     location /api/agents {
+        proxy_pass ${TEXT_API_URL};
+    }
+
+    location /api/admin {
         proxy_pass ${TEXT_API_URL};
     }
 

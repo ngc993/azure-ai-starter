@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using AI.Enterprise.Core;
 using Microsoft.Extensions.Configuration;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -15,7 +16,7 @@ internal sealed class McpTools(IConfiguration configuration, string mode)
 
     private async Task<string> CallAsync(string requiredMode, string toolName, CancellationToken cancellationToken)
     {
-        if (mode != requiredMode) throw new InvalidOperationException("The tool is not available in this mode.");
+        if (mode != requiredMode || !ToolPolicy.IsAllowed(mode, toolName)) throw new InvalidOperationException("The tool is not available in this mode.");
         var endpoint = configuration[mode == "work" ? "WORK_MCP_URL" : "PERSONAL_MCP_URL"]
             ?? throw new InvalidOperationException("The MCP endpoint is not configured.");
         var transport = new HttpClientTransport(new() { Endpoint = new Uri($"{endpoint.TrimEnd('/')}/mcp") });

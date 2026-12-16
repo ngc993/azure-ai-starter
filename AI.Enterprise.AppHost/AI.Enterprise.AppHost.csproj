@@ -10,8 +10,13 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Azure.EntraId" />
     <PackageReference Include="Aspire.Hosting.Azure.AppContainers" />
+    <PackageReference Include="Aspire.Hosting.Azure.Storage" />
+    <PackageReference Include="Aspire.Hosting.Azure.KeyVault" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.DevTunnels" />
     <PackageReference Include="Aspire.Hosting.Foundry" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
@@ -19,8 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AI.Enterprise.McpServer\AI.Enterprise.McpServer.csproj" />
-    <ProjectReference Include="..\AI.Enterprise.PersonalMcpServer\AI.Enterprise.PersonalMcpServer.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.McpServerWork\AI.Enterprise.McpServerWork.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.Database.Migrator\AI.Enterprise.Database.Migrator.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.Secrets.Initializer\AI.Enterprise.Secrets.Initializer.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.McpServerPersonal\AI.Enterprise.McpServerPersonal.csproj" />
     <ProjectReference Include="..\AI.Enterprise.TextApi\AI.Enterprise.TextApi.csproj" />
     <ProjectReference Include="..\AI.Enterprise.VoiceApi\AI.Enterprise.VoiceApi.csproj" />
   </ItemGroup>
