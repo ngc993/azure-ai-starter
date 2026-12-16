@@ -7,10 +7,9 @@ public static class AgentServices
 {
     public static IServiceCollection AddAgentServices(this IServiceCollection services)
     {
-        services.AddOptions<DefaultAgentOptions>()
-            .BindConfiguration(DefaultAgentOptions.SectionName);
-        services.AddSingleton<AgentFactory>();
+        services.AddSingleton<IAgentFactory, AgentFactory>();
         services.AddSingleton<AgentStore>();
+        services.AddSingleton<MessageMetadataStore>();
         services.AddSingleton<FoundryConversations>();
         services.AddSingleton<AgentRunner>();
         return services;

@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using AI.Enterprise.Core;
 using System.Data.Common;
 using Azure.Core;
 using Azure.Identity;
@@ -17,7 +18,7 @@ internal static class RealtimeWebSocket
         }
 
         var mode = context.Request.Query["mode"].ToString();
-        if (mode is not ("work" or "personal"))
+        if (!ConversationMode.IsValid(mode))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
@@ -73,7 +74,7 @@ internal static class RealtimeWebSocket
         var started = Stopwatch.GetTimestamp();
         VoiceTelemetry.Sessions.Add(1);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        await using var bridge = new RealtimeBridge(upstream, downstream, configuration, mode, logger, cancellation.Token);
+        await using var bridge = new RealtimeBridge(upstream, downstream, configuration, credential, mode, logger, cancellation.Token);
         var toUpstream = bridge.FromClientAsync();
         var toDownstream = bridge.FromModelAsync();
 

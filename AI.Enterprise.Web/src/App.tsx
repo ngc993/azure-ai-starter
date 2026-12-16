@@ -1,257 +1,207 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import RealtimeVoice from './RealtimeVoice'
-
-type Mode = 'work' | 'personal'
-
-type Agent = {
-  id: string
-  name: string
-  description: string
-  systemPrompt: string
-  deploymentName: string
-  kind: string
-  enabled: boolean
-  useGreetingMiddleware: boolean
-  useMcpTools: boolean
-}
-
-type Conversation = { id: string; title: string; createdAt: number }
-type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string }
-
-async function ensureSuccess(response: Response) {
-  if (response.ok) return
-  if (response.status === 429) {
-    const retryAfter = response.headers.get('Retry-After')
-    throw new Error(`Azure Foundry is rate limited.${retryAfter ? ` Try again in ${retryAfter} seconds.` : ' Try again later.'} If this continues, check the deployment quota.`)
-  }
-  throw new Error(`HTTP ${response.status}`)
-}
+import { useEffect, useRef, useState } from 'react'
+import { MessageSquare, Mic, Plus, MessageCircle, Search, Trash2, X } from 'lucide-react'
+import { ModeToggle } from './shared/ui/ModeToggle'
+import { Button } from './shared/ui/Button'
+import { LoadingState } from './shared/ui/LoadingState'
+import { brandTokens } from './shared/ui/brand'
+import { SettingsPage } from './features/settings/SettingsPage'
+import { SettingsNavigation } from './features/settings/SettingsTabs'
+import { useUserPreferences } from './features/settings/UserPreferencesProvider'
+import { AgentSettings } from './features/agents/AgentSettings'
+import { useAdminAccess } from './features/profile/useAdminAccess'
+import { UserProfile } from './features/profile/UserProfile'
+import { ChatView } from './features/chat/ChatView'
+import { useChat } from './features/chat/useChat'
+import RealtimeVoice, { type VoiceHandle, type VoiceState } from './features/voice/RealtimeVoice'
+import { useConversationHistory } from './shared/useConversationHistory'
+import { apiFetch } from './shared/apiFetch'
+import type { ConversationDeletionSelection } from './features/settings/conversationDeletion'
 
 function App() {
-  const [message, setMessage] = useState('')
-  const [mode, setMode] = useState<Mode>('work')
-  const [conversations, setConversations] = useState<Conversation[]>([])
-  const [conversationId, setConversationId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [chatStatus, setChatStatus] = useState('')
-  const [pending, setPending] = useState(false)
-  const [view, setView] = useState<'chat' | 'agents'>('chat')
-  const [agents, setAgents] = useState<Agent[]>([])
-  const [agent, setAgent] = useState<Agent | null>(null)
-  const [status, setStatus] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [view, setView] = useState<'chat' | 'voice' | 'settings' | 'admin'>('chat')
+  const [settingsHeader, setSettingsHeader] = useState<HTMLDivElement | null>(null)
+  const [agentDirty, setAgentDirty] = useState(false)
+  const [agentSaving, setAgentSaving] = useState(false)
+  const [deletingConversations, setDeletingConversations] = useState(false)
+  const [deletionProgress, setDeletionProgress] = useState('')
+  const [historySearches, setHistorySearches] = useState<Record<string, string>>({})
+  const [transitionPhase, setTransitionPhase] = useState<'idle' | 'leaving' | 'entering'>('idle')
+  const { preferences } = useUserPreferences()
+  const motion = preferences.motion
+  const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const historySearchRef = useRef<HTMLInputElement>(null)
+  const admin = useAdminAccess()
+  const chat = useChat()
+  const { mode, conversations, conversationId, pending, changeMode } = chat
+  const voice = useConversationHistory('voice', mode)
+  const voiceRef = useRef<VoiceHandle>(null)
+  const [voiceState, setVoiceState] = useState<VoiceState>({ mode, id: null, busy: false })
+  const voiceBusy = voiceState.mode === mode && voiceState.busy
+  const currentVoiceId = voiceState.mode === mode ? voiceState.id : null
+  const isVoice = view === 'voice'
+  const history = isVoice ? voice.conversations : conversations
+  const historyError = isVoice ? voice.error : chat.historyError
+  const historyLoading = isVoice ? voice.loading : chat.historyLoading
+  const historySearchKey = `${isVoice ? 'voice' : 'text'}:${mode}`
+  const historySearch = historySearches[historySearchKey] ?? ''
+  const searchTerm = historySearch.trim().toLocaleLowerCase()
+  const filteredHistory = searchTerm ? history.filter((item) => item.title.toLocaleLowerCase().includes(searchTerm)) : history
 
-  async function loadMessages(id: string) {
-    const response = await fetch(`/api/conversations/${encodeURIComponent(id)}/messages?mode=${mode}`)
-    await ensureSuccess(response)
-    setMessages(await response.json() as ChatMessage[])
+  useEffect(() => () => { if (transitionTimer.current !== null) clearTimeout(transitionTimer.current) }, [])
+
+  function cancelTransition() {
+    if (transitionTimer.current !== null) clearTimeout(transitionTimer.current)
+    transitionTimer.current = null
+    setTransitionPhase('idle')
   }
 
-  useEffect(() => {
-    let cancelled = false
-    fetch(`/api/conversations?mode=${mode}`).then(async (response) => {
-      await ensureSuccess(response)
-      const items = await response.json() as Conversation[]
-      if (!cancelled) setConversations(items)
-    }).catch((error: unknown) => { if (!cancelled) setChatStatus(`Error loading conversations: ${String(error)}`) })
-    return () => { cancelled = true }
-  }, [mode])
-
-  function changeMode(next: Mode) {
-    if (pending || mode === next) return
-    setMode(next)
-    setConversationId(null)
-    setConversations([])
-    setMessages([])
-    setMessage('')
-    setChatStatus('')
-  }
-
-  async function openConversation(id: string) {
-    setPending(true)
-    setChatStatus('Loading conversation...')
-    try {
-      await loadMessages(id)
-      setConversationId(id)
-      setChatStatus('')
-    } catch (error) {
-      setChatStatus(`Error loading conversation: ${String(error)}`)
-    } finally {
-      setPending(false)
+  function transitionTo(update: () => void) {
+    if (transitionTimer.current !== null) clearTimeout(transitionTimer.current)
+    if (motion === 'reduced' || (motion === 'system' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      setTransitionPhase('idle')
+      update()
+      return
     }
+    setTransitionPhase('leaving')
+    transitionTimer.current = setTimeout(() => {
+      update()
+      setTransitionPhase('entering')
+      transitionTimer.current = setTimeout(() => {
+        setTransitionPhase('idle')
+        transitionTimer.current = null
+      }, 420)
+    }, 180)
   }
 
-  async function deleteConversation() {
-    if (!conversationId || pending) return
-    const id = conversationId
-    const title = conversations.find((item) => item.id === id)?.title ?? 'this conversation'
-    if (!window.confirm(`Delete "${title}"? This removes the conversation from Azure Foundry.`)) return
-    setPending(true)
-    setChatStatus('Deleting conversation...')
-    try {
-      const response = await fetch(`/api/conversations/${encodeURIComponent(id)}?mode=${mode}`, { method: 'DELETE' })
-      await ensureSuccess(response)
-      setConversations((current) => current.filter((item) => item.id !== id))
-      setConversationId(null)
-      setMessages([])
-      setChatStatus('Conversation deleted.')
-    } catch (error) {
-      setChatStatus(`Error deleting conversation: ${String(error)}`)
-    } finally {
-      setPending(false)
+  function selectView(next: 'chat' | 'voice') {
+    if (deletingConversations) return
+    if (view === next) {
+      cancelTransition()
+      return
     }
+    if (!canLeaveAdmin()) return
+    transitionTo(() => setView(next))
   }
 
-  async function sendMessage() {
-    const text = message.trim()
-    if (!text || pending) return
-    setPending(true)
-    setChatStatus('Sending...')
-    let id = conversationId
+  function canLeaveAdmin() {
+    if (view !== 'admin') return true
+    if (agentSaving) return false
+    return !agentDirty || window.confirm('Discard unsaved changes?')
+  }
+
+  function selectSettingsTab(next: 'settings' | 'admin') {
+    if (deletingConversations) return false
+    if (next === view) return true
+    if ((next === 'admin' && admin.state !== 'allowed') || !canLeaveAdmin()) return false
+    setAgentDirty(false)
+    setView(next)
+    return true
+  }
+
+  function selectMode(next: typeof mode) {
+    if (deletingConversations) return
+    if (next === mode) { cancelTransition(); return }
+    if (pending) return
+    if (voiceRef.current && !voiceRef.current.canChangeMode()) return
+    transitionTo(() => changeMode(next))
+  }
+
+  async function deleteAllConversations(selection: ConversationDeletionSelection) {
+    if (deletingConversations || pending || voiceBusy) throw new Error('Wait for the current conversation to finish.')
+    if (!selection.modes.length || !selection.kinds.length) throw new Error('Select at least one mode and one conversation type.')
+    setDeletingConversations(true)
+    setDeletionProgress('Finding your conversations…')
+    let deletionStarted = false
+    const removed = new Set<string>()
     try {
-      if (!id) {
-        const created = await fetch('/api/conversations', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: text, mode }),
-        })
-        await ensureSuccess(created)
-        const conversation: Conversation = await created.json()
-        id = conversation.id
-        setConversationId(id)
-        setConversations((current) => [conversation, ...current])
+      const groups = await Promise.all(selection.modes.flatMap((conversationMode) =>
+        selection.kinds.map(async (kind) => {
+          const base = kind === 'voice' ? '/api/conversations/voice' : '/api/conversations'
+          const response = await apiFetch(`${base}?mode=${conversationMode}`)
+          if (!response.ok) throw new Error('Unable to load the selected conversations. Nothing was deleted.')
+          const items: unknown = await response.json()
+          if (!Array.isArray(items) || items.some((item: unknown) => !item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string'))
+            throw new Error('Unable to load the selected conversations. Nothing was deleted.')
+          return (items as { id: string }[]).map((item) => ({ id: item.id, kind, mode: conversationMode, url: `${base}/${encodeURIComponent(item.id)}?mode=${conversationMode}` }))
+        })))
+      const targets = groups.flat()
+      let deleted = 0
+      let failed = 0
+      deletionStarted = true
+      for (const [index, target] of targets.entries()) {
+        setDeletionProgress(`Deleting conversation ${index + 1} of ${targets.length}…`)
+        try {
+          const response = await apiFetch(target.url, { method: 'DELETE' })
+          if (!response.ok && response.status !== 404) throw new Error('Delete failed')
+          deleted++
+          removed.add(`${target.kind}:${target.mode}:${target.id}`)
+        } catch { failed++ }
       }
-      const response = await fetch('/api/text', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, conversationId: id, mode }),
-      })
-      await ensureSuccess(response)
-      const data: { agentName: string } = await response.json()
-      setMessage('')
-      await loadMessages(id)
-      setChatStatus(`Handled by: ${data.agentName}`)
-    } catch (error) {
-      if (id) {
-        try { await loadMessages(id) } catch { /* Keep the last visible messages. */ }
+      return { deleted, failed }
+    } finally {
+      if (deletionStarted) {
+        if (selection.kinds.includes('text')) {
+          if (chat.conversationId && removed.has(`text:${mode}:${chat.conversationId}`)) chat.resetAfterHistoryDeletion()
+          else chat.refreshHistory()
+        }
+        if (selection.kinds.includes('voice')) {
+          if (currentVoiceId && removed.has(`voice:${mode}:${currentVoiceId}`)) voiceRef.current?.resetAfterHistoryDeletion()
+          voice.refresh()
+        }
       }
-      setChatStatus(`Error sending message: ${String(error)}. Check the conversation before retrying.`)
-    } finally {
-      setPending(false)
+      setDeletionProgress('')
+      setDeletingConversations(false)
     }
   }
-  async function openAgents() {
-    setView('agents')
-    setStatus('Loading...')
-    try {
-      const response = await fetch('/api/agents')
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const data: Agent[] = await response.json()
-      setAgents(data)
-      setAgent(data[0] ?? null)
-      setStatus(data.length ? '' : 'No agents found.')
-    } catch (error) {
-      setAgent(null)
-      setStatus(`Error: ${String(error)}`)
-    }
-  }
-
-  async function saveAgent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!agent) return
-    setSaving(true)
-    setStatus('Saving...')
-    try {
-      const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(agent),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      setAgents((current) => current.map((item) => item.id === agent.id ? agent : item))
-      setStatus('Agent settings saved.')
-    } catch (error) {
-      setStatus(`Error: ${String(error)}`)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
-    <main>
-      <div className="app-brand"><span aria-hidden="true">✳</span><div><h1>AI Enterprise</h1><p>YOUR AI WORKSPACE</p></div></div>
-      <nav aria-label="Main navigation">
-        <button type="button" aria-current={view === 'chat' ? 'page' : undefined} onClick={() => setView('chat')}>Conversation</button>
-        <button type="button" aria-current={view === 'agents' ? 'page' : undefined} onClick={openAgents}>Agents</button>
-      </nav>
-      {view === 'chat' ? (
-        <section>
-          <div className="mode-selector" role="group" aria-label="Conversation mode">
-            <button type="button" disabled={pending} aria-pressed={mode === 'work'} onClick={() => changeMode('work')}>Work</button>
-            <button type="button" disabled={pending} aria-pressed={mode === 'personal'} onClick={() => changeMode('personal')}>Personal</button>
+    <main className="app-shell" data-transition={transitionPhase} data-motion={motion} style={brandTokens}>
+      <aside className="sidebar">
+        <div className="app-brand"><span aria-hidden="true">✳</span><div><h1>AI Enterprise</h1><p>YOUR AI WORKSPACE</p></div></div>
+        <nav className="navigation" aria-label="Main navigation">
+          <div className="conversation-panel">
+            <div className="conversation-switch" role="group" aria-label="Conversation type" data-active={view === 'chat' ? 'text' : view === 'voice' ? 'voice' : 'none'}>
+              <span className="conversation-switch-indicator" aria-hidden="true" />
+              <button type="button" disabled={deletingConversations} aria-current={view === 'chat' ? 'page' : undefined} onClick={() => selectView('chat')}><MessageSquare aria-hidden="true" size={16} /> Text</button>
+              <button type="button" disabled={deletingConversations} aria-current={view === 'voice' ? 'page' : undefined} onClick={() => selectView('voice')}><Mic aria-hidden="true" size={16} /> Voice</button>
+            </div>
+            <Button className="new-chat" variant="primary" disabled={deletingConversations || pending || transitionPhase === 'leaving' || (isVoice && voiceBusy)} onClick={() => { if (!canLeaveAdmin()) return; if (isVoice) voiceRef.current?.newConversation(); else { chat.newConversation(); setView('chat') } }}><Plus aria-hidden="true" size={17} /> New conversation</Button>
           </div>
-          <p className="mode-description">{mode === 'work' ? 'Work conversations can use company tools.' : 'Personal conversations can use model knowledge, internet search, and a daily wellbeing tip.'}</p>
-          <RealtimeVoice key={mode} mode={mode} />
-          <section className="text-chat" aria-label="Text conversations">
-            <div className="text-chat-heading">
-              <h2>Text conversations</h2>
-              <button type="button" disabled={pending} onClick={() => { setConversationId(null); setMessages([]); setChatStatus('') }}>New conversation</button>
-            </div>
-            <label htmlFor="conversation-picker">Past conversations</label>
-            <select id="conversation-picker" disabled={pending} value={conversationId ?? ''} onChange={(event) => {
-              if (event.target.value) void openConversation(event.target.value)
-              else { setConversationId(null); setMessages([]); setChatStatus('') }
-            }}>
-              <option value="">New conversation</option>
-              {conversations.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-            </select>
-            <button type="button" disabled={!conversationId || pending} onClick={deleteConversation}>Delete conversation</button>
-            <div className="conversation-list" aria-label="Text conversation messages">
-              {messages.length === 0 && <p className="conversation-empty">Start a conversation or select one from the list.</p>}
-              {messages.map((item) => <div className={`conversation-entry ${item.role}`} key={item.id}>
-                <div className="entry-avatar">{item.role === 'user' ? 'YOU' : 'AI'}</div>
-                <div><strong>{item.role === 'user' ? 'You' : 'Assistant'}</strong><p>{item.text}</p></div>
-              </div>)}
-            </div>
-            {mode === 'personal' && <button className="suggestion" type="button" onClick={() => setMessage('Please use the daily wellbeing tip tool to give me today’s tip.')}>Try a daily wellbeing tip</button>}
-            <label htmlFor="message">Message</label>
-            <textarea id="message" value={message} onChange={(event) => setMessage(event.target.value)} />
-            <button type="button" disabled={!message.trim() || pending} onClick={sendMessage}>Send</button>
-            <p aria-live="polite">{chatStatus}</p>
-          </section>
-        </section>
-      ) : (
-        <section>
-          <h2>Agent settings</h2>
-          <p aria-live="polite">{status}</p>
-          {agent && (
-            <form onSubmit={saveAgent}>
-              <label htmlFor="agent">Agent</label>
-              <select id="agent" value={agent.id} onChange={(event) => {
-                setAgent(agents.find((item) => item.id === event.target.value) ?? null)
-                setStatus('')
-              }}>
-                {agents.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-              <label htmlFor="agent-name">Name</label>
-              <input id="agent-name" required value={agent.name} onChange={(event) => setAgent({ ...agent, name: event.target.value })} />
-              <p>Type: {agent.kind}</p>
-              <label htmlFor="agent-description">Description</label>
-              <textarea id="agent-description" required value={agent.description} onChange={(event) => setAgent({ ...agent, description: event.target.value })} />
-              <label htmlFor="system-prompt">System prompt</label>
-              <textarea id="system-prompt" required value={agent.systemPrompt} onChange={(event) => setAgent({ ...agent, systemPrompt: event.target.value })} />
-              <label htmlFor="deployment">Model deployment</label>
-              <input id="deployment" required value={agent.deploymentName} onChange={(event) => setAgent({ ...agent, deploymentName: event.target.value })} />
-              <p>Use the name of a deployment available in the Foundry project.</p>
-              <label className="checkbox"><input type="checkbox" checked={agent.enabled} onChange={(event) => setAgent({ ...agent, enabled: event.target.checked })} /> Enabled</label>
-              <label className="checkbox"><input type="checkbox" checked={agent.useGreetingMiddleware} onChange={(event) => setAgent({ ...agent, useGreetingMiddleware: event.target.checked })} /> Answer greetings locally</label>
-              <label className="checkbox"><input type="checkbox" disabled={agent.kind === 'router'} checked={agent.useMcpTools} onChange={(event) => setAgent({ ...agent, useMcpTools: event.target.checked })} /> Enable MCP tools</label>
-              <button type="submit" disabled={saving}>Save settings</button>
-            </form>
-          )}
-        </section>
-      )}
+        </nav>
+        {(view === 'settings' || view === 'admin') && <SettingsNavigation value={view} showAdmin={admin.state === 'allowed'} disabled={deletingConversations} onChange={selectSettingsTab} />}
+        {(view === 'chat' || view === 'voice') && <>
+        <div className="history-heading"><span>{isVoice ? 'VOICE CONVERSATIONS' : 'RECENT CONVERSATIONS'}</span><span>{searchTerm ? `${filteredHistory.length} / ${history.length}` : history.length}</span></div>
+        <div className="history-search" role="search">
+          <Search size={16} aria-hidden="true" />
+          <input ref={historySearchRef} type="search" value={historySearch} aria-label="Search conversation titles" aria-controls="history-list" placeholder="Search conversations" onChange={(event) => setHistorySearches((current) => ({ ...current, [historySearchKey]: event.target.value }))} />
+          {historySearch && <button type="button" aria-label="Clear conversation search" title="Clear search" onClick={() => { setHistorySearches((current) => ({ ...current, [historySearchKey]: '' })); historySearchRef.current?.focus() }}><X size={15} aria-hidden="true" /></button>}
+        </div>
+        <div key={historySearchKey} className="history-list history-reveal" id="history-list" aria-label={isVoice ? 'Voice conversations' : 'Recent conversations'}>
+          {historyLoading && <LoadingState className="history-loading" label={history.length ? 'Refreshing conversations…' : 'Loading conversations…'} />}
+          {!historyLoading && history.length === 0 && <p>{historyError ? 'History unavailable' : 'No conversations yet'}</p>}
+          {history.length > 0 && filteredHistory.length === 0 && <p role="status">No matching conversations.</p>}
+          {filteredHistory.map((item) => <button key={item.id} type="button" disabled={pending || (isVoice && voiceBusy)} className={(isVoice ? currentVoiceId === item.id : conversationId === item.id && view === 'chat') ? 'selected' : ''} onClick={() => { if (isVoice) voiceRef.current?.openConversation(item.id); else { setView('chat'); void chat.openConversation(item.id) } }} title={item.title}><MessageCircle aria-hidden="true" size={16} /><span>{item.title}</span></button>)}
+        </div>
+        {historyError && <p className="history-error" role="status">{historyError}</p>}
+        </>}
+        <UserProfile settingsActive={view === 'settings' || view === 'admin'} onOpenSettings={() => { if (selectSettingsTab('settings')) cancelTransition() }} />
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="topbar-title"><div className="breadcrumb-row"><div ref={setSettingsHeader} /><span className="breadcrumb">WORKSPACE / {view === 'admin' ? <>SETTINGS / <b>ADMIN</b></> : <b>{view === 'settings' ? 'SETTINGS' : view === 'voice' ? 'VOICE' : 'TEXT'}</b>}</span></div></div>
+          <div className="topbar-actions">
+            {(view === 'chat' || view === 'voice') && <ModeToggle value={mode} disabled={pending || voiceBusy} onChange={selectMode} />}
+            {view === 'chat' && conversationId && <Button variant="ghost" disabled={pending} onClick={() => void chat.deleteConversation()}><Trash2 aria-hidden="true" size={15} /> Delete</Button>}
+          </div>
+        </header>
+        {view === 'chat' && <ChatView key={`chat:${mode}`} chat={chat} voiceBusy={voiceBusy} />}
+        <div key={`voice:${mode}`} className="secondary-view workspace-reveal" hidden={view !== 'voice'}><RealtimeVoice ref={voiceRef} mode={mode} updateHistory={voice.update} onStateChange={setVoiceState} /></div>
+        {view === 'settings' && <SettingsPage accessState={admin.state} onAuthorize={() => void admin.authorize()} onRetry={() => void admin.refresh()} deletingConversations={deletingConversations} deletionProgress={deletionProgress} deletionUnavailable={pending || voiceBusy} onDeleteConversations={deleteAllConversations} />}
+        {view === 'admin' && (admin.state === 'allowed' ? <section className="settings-view" aria-label="Agent administration">
+          <AgentSettings headerSlot={settingsHeader} adminFetch={admin.adminFetch} onDirtyChange={setAgentDirty} onSavingChange={setAgentSaving} />
+        </section> : <section className="settings-view" role="status">Administrator access is unavailable.</section>)}
+      </div>
     </main>
   )
 }
 
 export default App
-

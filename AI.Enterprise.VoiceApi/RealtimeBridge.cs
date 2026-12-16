@@ -1,15 +1,18 @@
 using System.Collections.Concurrent;
+using AI.Enterprise.Core;
+using AI.Enterprise.Toolbox;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Azure.Core;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace AI.Enterprise.VoiceApi;
 
-internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, IConfiguration configuration, string mode, ILogger logger, CancellationToken cancellationToken) : IAsyncDisposable
+internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, IConfiguration configuration, TokenCredential credential, string mode, ILogger logger, CancellationToken cancellationToken) : IAsyncDisposable
 {
     private const int MaxMessageSize = 2 * 1024 * 1024;
     private readonly SemaphoreSlim upstreamSend = new(1, 1);
@@ -75,7 +78,7 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         if (node["session"] is not JsonObject session) throw new InvalidDataException("Invalid session update.");
         session["instructions"] = mode == "work"
             ? "Use only information returned by company tools to answer. Do not rely on model knowledge or search the web. If the tools cannot answer, say so."
-            : "Use general knowledge and the available internet search tool. Never access company tools.";
+            : "Use web search for current information or when the user asks you to search. If search is unavailable, say so and do not claim to have searched. Never access company tools.";
         session["tools"] = JsonNode.Parse(mode == "work"
             ? """[{"type":"function","name":"get_utc_time","description":"Get the current date and time in UTC using the company MCP server.","parameters":{"type":"object","properties":{},"additionalProperties":false}}]"""
             : """[{"type":"function","name":"search_web","description":"Search the public internet for current information.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}}]""");
@@ -143,21 +146,18 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         try
         {
             using var json = JsonDocument.Parse(arguments);
-            if (mode == "personal" && name == "search_web")
+            if (!ToolPolicy.IsAllowed(mode, name))
+                throw new InvalidOperationException("Unknown tool.");
+            if (name == ToolPolicy.SearchWeb)
             {
                 if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(query.GetString()))
                     throw new InvalidOperationException("Invalid search arguments.");
-                var searchEndpoint = configuration["PERSONAL_SEARCH_URL"] ?? throw new InvalidOperationException("Personal search is not configured.");
-                if (!Uri.TryCreate(searchEndpoint, UriKind.Absolute, out var searchUri) || searchUri.Scheme is not ("http" or "https"))
-                    throw new InvalidOperationException("Invalid personal search endpoint.");
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                var separator = string.IsNullOrEmpty(searchUri.Query) ? "?" : "&";
-                return await http.GetStringAsync(searchEndpoint + separator + "q=" + Uri.EscapeDataString(query.GetString()!), cancellationToken);
+                return await ToolboxWebSearch.SearchAsync(configuration, credential, query.GetString()!, cancellationToken);
             }
-            if ((mode == "work" && name != "get_utc_time") || (mode == "personal" && name != "get_daily_wellbeing_tip"))
-                throw new InvalidOperationException("Unknown tool.");
             if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.EnumerateObject().Any())
                 throw new InvalidOperationException("Invalid tool arguments.");
+            if (ToolboxWebSearch.UseDevelopmentMcp(configuration))
+                return await ToolboxWebSearch.CallDevelopmentMcpAsync(configuration, credential, mode == ConversationMode.Work, cancellationToken);
             var endpoint = configuration[mode == "work" ? "WORK_MCP_URL" : "PERSONAL_MCP_URL"] ?? throw new InvalidOperationException("MCP endpoint is not configured.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -172,7 +172,7 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         {
             outcome = "error";
             activity?.SetStatus(ActivityStatusCode.Error, "Tool call failed");
-            logger.LogWarning("Realtime MCP tool failed ({ErrorType}).", exception.GetType().Name);
+            logger.LogWarning("Realtime tool {ToolName} failed ({ErrorType}).", name, exception.GetType().Name);
             return "The requested tool is unavailable.";
         }
         finally
