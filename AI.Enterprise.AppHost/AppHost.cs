@@ -1,40 +1,115 @@
 using Aspire.Hosting.Foundry;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Dotnet;
+using Aspire.Hosting.Azure.EntraId.Provisioning;
+using Aspire.Hosting.Azure;
+using Azure.Provisioning.CognitiveServices;
+using Azure.Provisioning.Storage;
+
+using Azure.Provisioning.KeyVault;
+using Azure.Identity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+using AI.Enterprise.AppHost.Resources;
 
 var builder = DistributedApplication.CreateBuilder(args);
+
+
 var agentSettings = builder.Configuration.GetSection("Agents:EnterpriseAssistant");
 var deploymentName = agentSettings["DeploymentName"] ?? "gpt-61-terra";
 
-builder.AddAzureContainerAppEnvironment("azure");
-var foundry = builder.AddFoundry("foundry");
-var foundryProject = foundry.AddProject("ai-enterprise");
-var model = foundryProject.AddModelDeployment(deploymentName, FoundryModel.OpenAI.Gpt61Terra);
-var realtimeModel = foundryProject.AddModelDeployment("voice-realtime", "gpt-realtime-2.1-mini", "2026-07-07", "OpenAI")
-    .WithProperties(deployment => deployment.SkuName = "GlobalStandard");
-var transcriptionModel = foundryProject.AddModelDeployment("mai-transcribe-2-streaming", "MAI-Transcribe-2-Streaming", "2026-08-06", "Microsoft")
-    .WithProperties(deployment => deployment.SkuName = "GlobalStandard");
-var database = builder.AddPostgres("postgres")
-    .WithDataVolume()
-    .AddDatabase("agentdb");
-var cache = builder.AddRedis("agentcache");
+ContainerEnvironmentResource.Add(builder);
+
+
+var keyVault = KeyVaultResource.Add(builder);
+var foundry = FoundryResources.Add(builder);
+var foundryProject = FoundryResources.AddProject(foundry);
+var model = FoundryResources.AddChatModel(foundryProject, deploymentName, ResourceSkus.Read(builder, "ChatModel", "GlobalStandard"));
+var realtimeModel = FoundryResources.AddRealtimeModel(foundryProject, ResourceSkus.Read(builder, "RealtimeModel", "GlobalStandard"));
+var transcriptionModel = FoundryResources.AddTranscriptionModel(foundryProject, ResourceSkus.Read(builder, "TranscriptionModel", "GlobalStandard"));
+var database = DatabaseResource.Add(builder);
+var databaseMigrator = DatabaseMigratorResource.Add(builder, database);
+var secretsInitializer = SecretsInitializerResource.Add(builder, keyVault, database, databaseMigrator);
+var cache = CacheResource.Add(builder);
+var attachmentStorage = StorageResource.Add(builder);
+var attachmentBlobs = StorageResource.AddBlobs(attachmentStorage);
 var tenantId = builder.Configuration["Azure:TenantId"];
 
-var mcpServer = builder.AddDotnetProject("ai-enterprise-mcpserver", "../AI.Enterprise.McpServer/AI.Enterprise.McpServer.csproj")
-    .WithReference(foundryProject)
-    .WithReference(model)
-    .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default");
-var personalMcpServer = builder.AddDotnetProject("ai-enterprise-personal-mcpserver", "../AI.Enterprise.PersonalMcpServer/AI.Enterprise.PersonalMcpServer.csproj");
-var textApi = AddAgentApi("ai-enterprise-textapi", "../AI.Enterprise.TextApi/AI.Enterprise.TextApi.csproj");
-var voiceApi = builder.AddDotnetProject("ai-enterprise-voiceapi", "../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj")
-    .WithReference(realtimeModel)
-    .WaitFor(realtimeModel)
-    .WithReference(transcriptionModel)
-    .WaitFor(transcriptionModel)
-    .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
-    .WithEnvironment("WORK_MCP_URL", mcpServer.GetEndpoint("http"))
-    .WithEnvironment("PERSONAL_MCP_URL", personalMcpServer.GetEndpoint("http"))
-    .WithEnvironment("PERSONAL_SEARCH_URL", builder.Configuration["PERSONAL_SEARCH_URL"] ?? "");
+var mcpServer = WorkMcpResource.Add(builder, foundryProject, model);
+var personalMcpServer = PersonalMcpResource.Add(builder);
+var textApi = TextApiResource.Add(builder, database, cache, attachmentBlobs, foundryProject, model, mcpServer, personalMcpServer, deploymentName, tenantId);
+
+var apiIdentity = IdentityResources.AddApi(builder);
+var spaIdentity = IdentityResources.AddWeb(builder, apiIdentity);
+textApi.WithReference(apiIdentity).WithReference(spaIdentity, connectionName: "Identity:Web");
+var voiceApi = VoiceApiResource.Add(builder, foundryProject, model, realtimeModel, transcriptionModel, mcpServer, personalMcpServer, deploymentName);
+var developmentTunnels = builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment();
+var personalToolbox = PersonalToolboxResource.Add(foundryProject, developmentTunnels);
+if (developmentTunnels)
+{
+    var tunnel = builder.AddDevTunnel("mcp-development")
+        .WithReference(mcpServer.GetEndpoint("http"), allowAnonymous: true)
+        .WithReference(personalMcpServer.GetEndpoint("http"), allowAnonymous: true)
+        .WaitFor(mcpServer)
+        .WaitFor(personalMcpServer);
+    var workEndpoint = tunnel.GetEndpoint(mcpServer, "http");
+    var personalEndpoint = tunnel.GetEndpoint(personalMcpServer, "http");
+    var workToolbox = McpToolboxResource.AddWork(foundryProject, workEndpoint);
+    McpToolboxResource.AddPersonal(personalToolbox, personalEndpoint);
+    if (builder.Configuration.GetValue<bool>("Toolbox:ReuseExistingDevelopmentToolboxes"))
+    {
+        // Aspire's readiness probe expects a different MCP name separator than Foundry returns.
+        workToolbox.RunAsExisting();
+        personalToolbox.RunAsExisting();
+    }
+    foreach (var api in new[] { textApi, voiceApi })
+        api.WithReference(workToolbox).WaitFor(workToolbox)
+            .WithEnvironment("Toolbox__UseDevelopmentMcp", "true")
+            .WithEnvironment("Toolbox__WorkMcpEndpoint", workEndpoint)
+            .WithEnvironment("Toolbox__PersonalMcpEndpoint", personalEndpoint);
+}
+textApi.WithReference(personalToolbox).WaitFor(personalToolbox);
+voiceApi.WithReference(personalToolbox).WaitFor(personalToolbox);
+
+ConfigureApplicationCredential(textApi);
+ConfigureApplicationCredential(voiceApi);
+ConfigureApplicationCredential(mcpServer);
+ConfigureApplicationCredential(personalMcpServer);
+ConfigureApplicationCredential(secretsInitializer);
+textApi.WaitForCompletion(secretsInitializer);
+
+
+foreach (var service in new[] { textApi, voiceApi, mcpServer, personalMcpServer })
+    service.WithReference(database).WaitForCompletion(databaseMigrator).WithReference(keyVault).WaitFor(keyVault);
+
+if (builder.ExecutionContext.IsPublishMode && builder.Configuration.GetValue<bool>("Azure:ProvisionApplicationIdentity"))
+{
+    var applicationIdentity = RuntimeIdentityResource.Add(builder);
+    var initializationIdentity = builder.AddAzureUserAssignedIdentity("ai-enterprise-secrets-initializer-identity")
+        .WithRoleAssignments(keyVault, KeyVaultBuiltInRole.KeyVaultSecretsOfficer);
+    secretsInitializer.WithAzureUserAssignedIdentity(initializationIdentity)
+        .WithRoleAssignments(keyVault, Array.Empty<KeyVaultBuiltInRole>())
+        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", initializationIdentity.Resource.ClientId);
+    applicationIdentity.WithRoleAssignments(keyVault, KeyVaultBuiltInRole.KeyVaultSecretsUser);
+    // Foundry User is not yet exposed by the provisioning SDK's built-in role list.
+    applicationIdentity.WithAnnotation(new RoleAssignmentAnnotation(foundry.Resource,
+        new HashSet<RoleDefinition> { new("53ca6127-db72-4b80-b1b0-d745d6d5456d", "FoundryUser") }));
+
+    textApi.WithAzureUserAssignedIdentity(applicationIdentity)
+        .WithRoleAssignments(foundry, CognitiveServicesBuiltInRole.CognitiveServicesOpenAIUser)
+        .WithRoleAssignments(attachmentStorage, StorageBuiltInRole.StorageBlobDataContributor)
+        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
+    voiceApi.WithAzureUserAssignedIdentity(applicationIdentity)
+        .WithRoleAssignments(foundry, Array.Empty<CognitiveServicesBuiltInRole>())
+        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
+    mcpServer.WithAzureUserAssignedIdentity(applicationIdentity)
+        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
+    personalMcpServer.WithAzureUserAssignedIdentity(applicationIdentity)
+        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
+    foreach (var service in new[] { textApi, voiceApi, mcpServer, personalMcpServer })
+        service.WithRoleAssignments(keyVault, Array.Empty<KeyVaultBuiltInRole>());
+}
 
 if (!string.IsNullOrWhiteSpace(tenantId))
 {
@@ -42,51 +117,23 @@ if (!string.IsNullOrWhiteSpace(tenantId))
     voiceApi.WithEnvironment("Foundry__TenantId", tenantId);
 }
 
-builder.AddViteApp("ai-enterprise-web", "../AI.Enterprise.Web")
-    .WithEnvironment("TEXT_API_URL", textApi.GetEndpoint("http"))
-    .WithEnvironment("VOICE_API_URL", voiceApi.GetEndpoint("http"))
-    .WithExternalHttpEndpoints()
-    .PublishAsDockerFile();
+var web = WebResource.Add(builder, textApi, voiceApi);
+
+// Aspire resolves the browser origin after allocating the endpoint and publishes it as HTTPS.
+// Move the generated URI expression to the SPA platform for MSAL's authorization code flow.
+IdentityResources.ConfigureRedirects(spaIdentity, web);
 
 builder.Build().Run();
 
-IResourceBuilder<DotnetProjectResource> AddAgentApi(string name, string projectPath)
+void ConfigureApplicationCredential(IResourceBuilder<DotnetProjectResource> api)
 {
-    var api = builder.AddDotnetProject(name, projectPath)
-        .WithReference(database)
-        .WaitFor(database)
-        .WithReference(cache)
-        .WaitFor(cache)
-        .WithReference(foundryProject)
-        .WithReference(model)
-        .WithEnvironment("Foundry__CredentialSource", builder.Configuration["Foundry:CredentialSource"] ?? "Default")
-        .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] ?? "false")
-        .WithEnvironment("WORK_MCP_URL", mcpServer.GetEndpoint("http"))
-        .WithEnvironment("PERSONAL_MCP_URL", personalMcpServer.GetEndpoint("http"))
-        .WithEnvironment("PERSONAL_SEARCH_URL", builder.Configuration["PERSONAL_SEARCH_URL"] ?? "");
-
-    var compactionThreshold = builder.Configuration["Foundry:CompactionThreshold"];
-    if (!string.IsNullOrWhiteSpace(compactionThreshold))
+    foreach (var setting in new[] { "Source", "TenantId", "ManagedIdentityClientId" })
     {
-        api.WithEnvironment("Foundry__CompactionThreshold", compactionThreshold);
+        var value = builder.Configuration[$"Azure:ApplicationCredential:{setting}"];
+        if (!string.IsNullOrWhiteSpace(value)) api.WithEnvironment($"Azure__ApplicationCredential__{setting}", value);
     }
-
-    foreach (var agentSection in builder.Configuration.GetSection("Agents").GetChildren())
-    {
-        foreach (var setting in agentSection.GetChildren())
-        {
-            if (setting.Value is { } value)
-            {
-                api.WithEnvironment($"Agents__{agentSection.Key}__{setting.Key}", value);
-            }
-        }
-    }
-
-    if (!string.IsNullOrWhiteSpace(tenantId))
-    {
-        api.WithEnvironment("Foundry__TenantId", tenantId);
-    }
-
-    return api;
+    var configurationLabel = builder.Configuration["ApplicationConfiguration:Environment"];
+    if (!string.IsNullOrWhiteSpace(configurationLabel)) api.WithEnvironment("ApplicationConfiguration__Environment", configurationLabel);
 }
+
 

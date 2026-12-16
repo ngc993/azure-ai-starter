@@ -8,11 +8,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Azure.Identity" />
+    <PackageReference Include="Aspire.Npgsql" />
+    <ProjectReference Include="..\AI.Enterprise.Database\AI.Enterprise.Database.csproj" />
     <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\AI.Enterprise.Core\AI.Enterprise.Core.csproj" />
+    <ProjectReference Include="..\AI.Enterprise.Toolbox\AI.Enterprise.Toolbox.csproj" />
     <ProjectReference Include="..\AI.Enterprise.ServiceDefaults\AI.Enterprise.ServiceDefaults.csproj" />
   </ItemGroup>
 

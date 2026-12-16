@@ -1,0 +1,6 @@
+.loading-state { display: flex; align-items: center; gap: 9px; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.loading-state__icon { flex: 0 0 auto; color: var(--primary-strong); animation: loading-spin .9s linear infinite; }
+.loading-state--panel { flex-direction: column; justify-content: center; min-height: 140px; padding: 24px; text-align: center; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+.app-shell[data-motion='reduced'] .loading-state__icon { animation: none; }
+@media (prefers-reduced-motion: reduce) { .app-shell:not([data-motion='full']) .loading-state__icon { animation: none; } }

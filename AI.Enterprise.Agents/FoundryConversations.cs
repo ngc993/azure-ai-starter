@@ -4,20 +4,22 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Net;
 using System.Globalization;
+using System.Text;
+using System.Security.Cryptography;
+using AI.Enterprise.Core;
 using Azure.Core;
-using Azure.Identity;
+using AI.Enterprise.Agents.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace AI.Enterprise.Agents;
 
-public sealed record ConversationSummary(string Id, string Title, long CreatedAt);
-public sealed record ConversationMessage(string Id, string Role, string Text);
 public sealed record VoiceTranscriptMessage(string Role, string Text);
 public sealed class FoundryRateLimitException(TimeSpan retryAfter) : Exception("Azure Foundry is temporarily rate limited.")
 {
     public TimeSpan RetryAfter { get; } = retryAfter;
 }
+public sealed class FoundryResponseException(string message) : Exception(message);
 
 public sealed class FoundryConversations
 {
@@ -28,17 +30,14 @@ public sealed class FoundryConversations
     private readonly Uri baseUri;
     private readonly IConfiguration configuration;
     private readonly ILogger<FoundryConversations> logger;
+    private readonly MessageMetadataStore metadataStore;
 
-    public FoundryConversations(IConfiguration configuration, ILogger<FoundryConversations> logger)
+    public FoundryConversations(IConfiguration configuration, ILogger<FoundryConversations> logger, MessageMetadataStore metadataStore, TokenCredential credential)
     {
         this.configuration = configuration;
         this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        credential = configuration["Foundry:CredentialSource"] switch
-        {
-            "InteractiveBrowser" => new InteractiveBrowserCredential(new InteractiveBrowserCredentialOptions { TenantId = configuration["Foundry:TenantId"] }),
-            null or "Default" => new DefaultAzureCredential(),
-            var source => throw new InvalidOperationException($"Unsupported Foundry credential source: {source}.")
-        };
+        this.metadataStore = metadataStore;
+        this.credential = credential;
         var connection = new DbConnectionStringBuilder { ConnectionString = configuration.GetConnectionString("ai-enterprise")
             ?? throw new InvalidOperationException("The Foundry project connection is not configured.") };
         var endpoint = connection["Endpoint"]?.ToString() ?? throw new InvalidOperationException("The Foundry project endpoint is not configured.");
@@ -85,51 +84,56 @@ public sealed class FoundryConversations
     }
 
     private static string PathFor(string id) => $"conversations/{Uri.EscapeDataString(id)}";
-    private static bool IsOurs(JsonElement conversation, string mode, bool voice = false) => conversation.TryGetProperty("metadata", out var metadata)
+    private static string OwnerKey(ConversationOwner owner) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{owner.TenantId:N}:{owner.UserId:N}"))).ToLowerInvariant();
+    private static bool IsOurs(JsonElement conversation, string mode, string owner, bool voice = false) => conversation.TryGetProperty("metadata", out var metadata)
         && metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty("application", out var marker) && marker.GetString() == (voice ? VoiceMarker : Marker)
-        && metadata.TryGetProperty("mode", out var savedMode) && savedMode.GetString() == mode;
+        && metadata.TryGetProperty("mode", out var savedMode) && savedMode.GetString() == mode
+        && metadata.TryGetProperty("owner", out var savedOwner) && savedOwner.ValueKind == JsonValueKind.String && savedOwner.GetString() == owner;
     private static ConversationSummary Summary(JsonElement item) => new(
         item.GetProperty("id").GetString()!,
         item.GetProperty("metadata").TryGetProperty("title", out var title) ? title.GetString() ?? "New conversation" : "New conversation",
         item.GetProperty("created_at").GetInt64());
 
-    public async Task<ConversationSummary> CreateAsync(string title, string mode, CancellationToken cancellationToken, bool voice = false)
+    public async Task<ConversationSummary> CreateAsync(string title, string mode, ConversationOwner owner, CancellationToken cancellationToken, bool voice = false)
     {
         var trimmed = title.Trim();
         if (trimmed.Length > 80) trimmed = trimmed[..80];
-        var result = await SendAsync(HttpMethod.Post, "conversations", new { metadata = new { application = voice ? VoiceMarker : Marker, title = trimmed, mode } }, cancellationToken);
+        var result = await SendAsync(HttpMethod.Post, "conversations", new { metadata = new { application = voice ? VoiceMarker : Marker, title = trimmed, mode, owner = OwnerKey(owner) } }, cancellationToken);
         return Summary(result);
     }
 
-    public async Task<IReadOnlyList<ConversationSummary>> ListAsync(string mode, CancellationToken cancellationToken, bool voice = false)
+    public async Task<IReadOnlyList<ConversationSummary>> ListAsync(string mode, ConversationOwner owner, CancellationToken cancellationToken, bool voice = false)
     {
         var conversations = new List<ConversationSummary>();
+        var ownerKey = OwnerKey(owner);
         string? after = null;
         do
         {
             var path = "conversations?limit=100&order=desc" + (after is null ? "" : $"&after={Uri.EscapeDataString(after)}");
             var page = await SendAsync(HttpMethod.Get, path, null, cancellationToken);
-            foreach (var item in page.GetProperty("data").EnumerateArray()) if (IsOurs(item, mode, voice)) conversations.Add(Summary(item));
+            foreach (var item in page.GetProperty("data").EnumerateArray()) if (IsOurs(item, mode, ownerKey, voice)) conversations.Add(Summary(item));
             after = page.TryGetProperty("has_more", out var more) && more.GetBoolean()
                 ? page.GetProperty("last_id").GetString() : null;
         } while (after is not null);
         return conversations;
     }
 
-    public async Task<bool> ExistsAsync(string id, string mode, CancellationToken cancellationToken, bool voice = false)
+    public async Task<bool> ExistsAsync(string id, string mode, ConversationOwner owner, CancellationToken cancellationToken, bool voice = false)
     {
-        try { return IsOurs(await SendAsync(HttpMethod.Get, PathFor(id), null, cancellationToken), mode, voice); }
+        try { return IsOurs(await SendAsync(HttpMethod.Get, PathFor(id), null, cancellationToken), mode, OwnerKey(owner), voice); }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return false; }
     }
 
-    public async Task<bool> DeleteAsync(string id, string mode, CancellationToken cancellationToken, bool voice = false)
+    public async Task<bool> DeleteAsync(string id, string mode, ConversationOwner owner, CancellationToken cancellationToken, bool voice = false)
     {
-        if (!await ExistsAsync(id, mode, cancellationToken, voice)) return false;
+        if (!await ExistsAsync(id, mode, owner, cancellationToken, voice)) return false;
         try
         {
             var result = await SendAsync(HttpMethod.Delete, PathFor(id), null, cancellationToken);
             if (!result.GetProperty("deleted").GetBoolean())
                 throw new InvalidOperationException("Foundry did not delete the conversation.");
+            if (!voice) await metadataStore.DeleteAsync(id, cancellationToken);
             return true;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return false; }
@@ -154,13 +158,37 @@ public sealed class FoundryConversations
                 if (!item.TryGetProperty("type", out var type) || type.GetString() != "message" ||
                     !item.TryGetProperty("role", out var role) || role.GetString() is not ("user" or "assistant") ||
                     !item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) continue;
-                var text = string.Concat(content.EnumerateArray().Where(part => part.TryGetProperty("text", out _)).Select(part => part.GetProperty("text").GetString()));
+                var textParts = content.EnumerateArray().Where(part => part.TryGetProperty("text", out _)).Select(part => part.GetProperty("text").GetString());
+                var text = role.GetString() == "user" ? textParts.FirstOrDefault() : FormatAssistantContent(content);
                 if (!string.IsNullOrEmpty(text)) messages.Add(new(item.GetProperty("id").GetString()!, role.GetString()!, text));
             }
             after = page.TryGetProperty("has_more", out var more) && more.GetBoolean()
                 ? page.GetProperty("last_id").GetString() : null;
         } while (after is not null);
-        return messages;
+        var metadata = await metadataStore.ListAsync(id, cancellationToken);
+        return messages.Select(message => message.Role == "assistant" && metadata.TryGetValue(message.Id, out var details)
+            ? message with { Metadata = details } : message).ToList();
+    }
+
+    internal static string FormatAssistantContent(JsonElement content)
+    {
+        var parts = content.EnumerateArray().Where(part => part.TryGetProperty("text", out _)).ToArray();
+        var text = string.Concat(parts.Select(part => part.GetProperty("text").GetString()));
+        var urls = new List<string>();
+        foreach (var part in parts)
+        {
+            if (!part.TryGetProperty("annotations", out var annotations) || annotations.ValueKind != JsonValueKind.Array) continue;
+            foreach (var annotation in annotations.EnumerateArray())
+            {
+                if (!annotation.TryGetProperty("type", out var type) || type.GetString() != "url_citation" ||
+                    !annotation.TryGetProperty("url", out var value) || value.ValueKind != JsonValueKind.String ||
+                    !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) continue;
+                var url = uri.AbsoluteUri.Replace("(", "%28", StringComparison.Ordinal).Replace(")", "%29", StringComparison.Ordinal);
+                if (!urls.Contains(url, StringComparer.Ordinal)) urls.Add(url);
+            }
+        }
+        if (urls.Count > 0) text += "\n\nSources: " + string.Join(" · ", urls.Select((url, index) => $"[Source {index + 1}]({url})"));
+        return text;
     }
 
     internal Task<JsonElement> AddGreetingAsync(string id, string message, string reply, CancellationToken cancellationToken) =>
@@ -169,30 +197,7 @@ public sealed class FoundryConversations
             new { type = "message", role = "assistant", content = reply }
         } }, cancellationToken);
 
-    internal async Task<JsonElement> RespondAsync(string id, string model, string instructions, object input, string mode, bool useTools, CancellationToken cancellationToken)
-    {
-        var body = new Dictionary<string, object>
-        {
-            ["model"] = model, ["instructions"] = instructions, ["conversation"] = id, ["input"] = input,
-            ["store"] = true, ["prompt_cache_key"] = $"ai-enterprise:{model}"
-        };
-        if (mode == "personal") body["tools"] = new object[] {
-            new { type = "function", name = "get_daily_wellbeing_tip", description = "Get a general daily wellbeing tip from the personal MCP server.", parameters = new { type = "object", properties = new { }, required = Array.Empty<string>(), additionalProperties = false }, strict = true },
-            new { type = "function", name = "search_web", description = "Search the public internet for current information.", parameters = new { type = "object", properties = new { query = new { type = "string" } }, required = new[] { "query" }, additionalProperties = false }, strict = true }
-        };
-        else if (useTools) body["tools"] = new object[] { new { type = "function", name = "get_utc_time", description = "Get the current date and time in UTC.", parameters = new { type = "object", properties = new { }, required = Array.Empty<string>(), additionalProperties = false }, strict = true } };
-        var threshold = configuration.GetValue<int?>("Foundry:CompactionThreshold");
-        if (threshold is > 0) body["context_management"] = new[] { new { type = "compaction", compact_threshold = threshold.Value } };
-        var response = await SendAsync(HttpMethod.Post, "responses", body, cancellationToken);
-        if (response.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-        {
-            if (usage.TryGetProperty("input_tokens", out var inputTokens)) System.Diagnostics.Activity.Current?.SetTag("gen_ai.usage.input_tokens", inputTokens.GetInt64());
-            if (usage.TryGetProperty("output_tokens", out var outputTokens)) System.Diagnostics.Activity.Current?.SetTag("gen_ai.usage.output_tokens", outputTokens.GetInt64());
-            if (usage.TryGetProperty("input_tokens_details", out var details) && details.TryGetProperty("cached_tokens", out var cachedTokens))
-                System.Diagnostics.Activity.Current?.SetTag("gen_ai.usage.cache_read.input_tokens", cachedTokens.GetInt64());
-        }
-        return response;
-    }
+    internal Task<JsonElement> AddUserMessageAsync(string id, IReadOnlyList<object> content, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"{PathFor(id)}/items", new { items = new[] { new { type = "message", role = "user", content } } }, cancellationToken);
+
 }
-
-

@@ -1,0 +1,38 @@
+.app-shell {
+  /* Workspace roles derive from the active React Spectrum provider. */
+  --background: var(--spectrum-global-color-gray-50);
+  --surface: var(--spectrum-global-color-gray-75);
+  --subtle: var(--spectrum-global-color-gray-100);
+  --foreground: var(--spectrum-global-color-gray-900);
+  --muted-foreground: var(--spectrum-global-color-gray-700);
+  --border: var(--spectrum-global-color-gray-300);
+  --primary: var(--brand-accent);
+  --primary-hover: color-mix(in srgb, var(--brand-accent) 85%, var(--foreground));
+  --primary-strong: var(--foreground);
+  --primary-subtle: color-mix(in srgb, var(--brand-accent) 35%, var(--surface));
+  --primary-foreground: var(--foreground);
+  --ring: color-mix(in srgb, var(--brand-accent) 40%, var(--foreground));
+  --spectrum-global-color-blue-400: var(--ring);
+  --spectrum-global-color-blue-500: var(--ring);
+  --spectrum-global-color-blue-600: var(--ring);
+  --spectrum-global-color-blue-700: var(--ring);
+  --spectrum-accent-color-900: var(--ring);
+  --spectrum-accent-color-1000: var(--ring);
+  --spectrum-accent-color-1100: var(--ring);
+  --danger: var(--spectrum-global-color-red-700);
+  --danger-subtle: color-mix(in srgb, var(--spectrum-global-color-red-700) 10%, var(--spectrum-global-color-gray-75));
+  --success: var(--spectrum-global-color-green-600);
+  --syntax-keyword: color-mix(in srgb, var(--primary) 35%, var(--foreground));
+  --syntax-string: color-mix(in srgb, var(--success) 60%, var(--foreground));
+  --syntax-literal: color-mix(in srgb, var(--danger) 65%, var(--foreground));
+  --syntax-comment: var(--muted-foreground);
+  --sidebar: var(--spectrum-global-color-gray-100);
+  --sidebar-hover: var(--spectrum-global-color-gray-200);
+  --sidebar-active: var(--primary-subtle);
+  --shadow-color: color-mix(in srgb, var(--foreground) 12%, var(--surface) 0%);
+  --overlay: color-mix(in srgb, var(--foreground) 45%, var(--clear));
+  --clear: color-mix(in srgb, var(--foreground) 0%, var(--foreground) 0%);
+  --radius: var(--spectrum-global-dimension-size-100);
+  color: var(--foreground);
+  background: var(--background);
+}

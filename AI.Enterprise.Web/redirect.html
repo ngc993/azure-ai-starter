@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Signing in</title></head>
+  <body>
+    <p>Completing sign-in...</p>
+    <a href="/" hidden>Return to the application</a>
+    <script type="module">
+      import { broadcastResponseToMainFrame } from '@azure/msal-browser/redirect-bridge'
+      broadcastResponseToMainFrame().catch(() => {
+        document.querySelector('p').textContent = 'Sign-in could not be completed. Return to the application and try again.'
+        document.querySelector('a').hidden = false
+      })
+    </script>
+  </body>
+</html>
