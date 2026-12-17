@@ -25,8 +25,41 @@ MCP tools but preserves Personal web search. Voice uses independent
 `Voice:Tools:<application-tool-name>:Enabled` flags (default `true`), never agent
 settings. Voice omits a direct MCP tool when its server URL is absent.
 
+### Per-agent MCP functionalities
+
+In Admin, open a specialist, select the Tools tab, enable MCP tools and select its available
+functionalities before saving. The checklist is loaded from the local shared
+registry through the AgentAdmin-protected `GET /api/agents/mcp-tools` endpoint;
+opening it does not initialize MCP clients or discover remote tools. Only
+supported, mode-appropriate MCP tools without an approval-workflow requirement
+are offered. Select all and clear-selection actions are available, with loading,
+retry and unavailable-selection feedback.
+
+`AgentDefinition.AllowedMcpTools` stores the selected application tool names in
+the existing PostgreSQL definition JSON. No database schema migration is required.
+Updates use the existing optimistic concurrency and Redis invalidation flow.
+Unknown, duplicate, other-mode and non-MCP names are rejected during saving.
+Routers cannot enable MCP or receive an MCP selection. When a request omits the
+selection or sends null, an existing explicit selection is preserved; omission
+cannot reset a restricted agent to unrestricted access.
+
+For existing definitions, null retains the previous mode-wide MCP behavior.
+An explicit empty array permits no MCP functionalities, even when the MCP toggle
+is enabled. Saving an enabled agent in the new Admin interface records the
+displayed list explicitly, so later registry additions are not automatically
+granted to that saved selection. Disabling MCP retains the selection for later
+re-enabling. Changing conversation mode in Admin clears the selection, requiring
+the administrator to choose functionalities in the new mode.
+
+The Text adapter takes an immutable snapshot of the selected names in its
+server-created `ToolContext`. The same restriction filters model function
+definitions and is checked again by the shared executor on invocation. It never
+replaces `ToolPolicy` or approval checks. Selection changes apply to subsequent
+agent executions; they do not alter an already-running invocation. Personal
+Foundry web search and independent realtime Voice permissions are unaffected.
+
 `ToolContext` is created by the server, not by the model. The executor checks
-`ToolPolicy`, registry mode permissions, channel permissions, `UseMcpTools` and
+`ToolPolicy`, registry mode permissions, channel permissions, `UseMcpTools`, per-agent MCP selections and
 approval requirements on every call. Model instructions and advertised function
 lists are not authorization boundaries. Unknown tools, invalid modes, disabled
 tools and approval-required tools fail closed. There is no interactive approval
@@ -161,9 +194,13 @@ must be removed or replaced before private MCP capabilities are exposed.
 
 ## Validation
 
-After explicit user approval, the full solution build and all 127 .NET test cases
-passed: the original 58 cases plus 69 shared-tool cases. The new cases exercise
-the actual MCP SDK using in-memory HTTP and WebSocket peers. They cover mode and
+After explicit user approval, all 153 .NET cases and 30 frontend cases passed.
+The .NET suite includes the original 58 cases, 69 shared-tool cases, and 26 cases
+for per-agent MCP selections, persistence and attachment-request input. Frontend
+coverage includes tab navigation, drafts, validation across hidden panels, MCP
+selection and accepted-attachment interruption feedback. The full solution build
+and frontend lint also completed successfully; lint still reports warnings in
+pre-existing React code. The backend cases exercise the actual MCP SDK using in-memory HTTP and WebSocket peers. They cover mode and
 channel isolation, agent MCP permissions, independent Voice flags, schema errors,
 exact remote tool selection, endpoint validation, approval policy changes, result
 and citation preservation, metadata caching/expiration, caller cancellation,
@@ -174,6 +211,9 @@ Reproduce the automated checks with:
 
 - `dotnet build AI.Enterprise.slnx`: SDK/API and solution compatibility, including the frontend.
 - `dotnet run --project AI.Enterprise.Tests/AI.Enterprise.Tests.csproj`: the existing xUnit executable runs all existing and targeted tests.
+- In `AI.Enterprise.Web`, `npm test` and `npm run lint`: frontend regressions and lint.
+
+When local Aspire services are already running, append `--artifacts-path .artifacts/agent-configuration` to the .NET commands to keep build outputs separate.
 
 With the installed .NET 11 and xUnit runner, the unconfigured legacy `dotnet test`
 VSTest path is unsupported. Running the test project's existing executable avoids
@@ -181,7 +221,7 @@ changing SDK/runner selection across the repository. No test framework or NuGet
 version change was needed.
 
 The solution build also reports Vite's existing advisory about large frontend
-chunks; this refactor does not change frontend code or bundle splitting.
+chunks; bundle splitting is outside the scope of these changes.
 
 No live Azure, model, web search, tunnel or Aspire resource provisioning was used
 by these checks. Those environment-dependent smoke tests remain separate and

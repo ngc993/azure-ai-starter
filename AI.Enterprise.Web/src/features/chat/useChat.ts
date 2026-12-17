@@ -325,7 +325,11 @@ export function useChat() {
         }
         if (partial && !persisted) setIncompleteText(partial)
         if (accepted) setMessage('')
-        setChatStatus(`Error sending message: ${String(error)}. Check the conversation before retrying.`)
+        const detail = (error instanceof Error ? error.message : String(error)).trim() || 'The response was interrupted.'
+        const sentence = /[.!?]$/.test(detail) ? detail : `${detail}.`
+        const retryAdvice = detail.toLowerCase().includes('check the conversation before retrying')
+          ? '' : ' Check the conversation before retrying.'
+        setChatStatus(`Error sending message: ${sentence}${retryAdvice}`)
       }
     } finally {
       setStreamingText('')

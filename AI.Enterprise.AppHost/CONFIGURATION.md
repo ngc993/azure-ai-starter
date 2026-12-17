@@ -40,6 +40,14 @@ are preserved. Admin edits use optimistic version checks; a concurrent edit
 returns HTTP 409. Redis caches definitions for up to 60 seconds and is invalidated
 on application edits. Direct database changes may take up to 60 seconds to appear.
 
+Specialists can store an `AllowedMcpTools` array in their existing definition JSON.
+Admin exposes a mode-specific checklist when MCP is enabled. Null preserves
+legacy mode-wide MCP access; an empty array permits no MCP functions. An explicit
+selection is enforced during both model tool registration and tool execution,
+and omitted update fields preserve saved restrictions. Disabling MCP retains the
+selection, while changing mode in Admin clears it. Personal web search and Voice
+tool configuration remain independent. See `../AI.Enterprise.Toolbox/README.md`.
+
 ## User preferences
 
 The `user_preferences` table stores default conversation mode and animation

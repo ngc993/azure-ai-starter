@@ -7,6 +7,7 @@ using System.Text;
 using AI.Enterprise.TextApi;
 using AI.Enterprise.Database.Configuration;
 using AI.Enterprise.Database;
+using AI.Enterprise.Toolbox;
 
 var builder = WebApplication.CreateBuilder(args);
 var azureCredential = builder.AddApplicationAzureCredential();
@@ -150,6 +151,14 @@ app.MapGet("/api/agents/available", async (HttpContext context, string? mode, Ag
         .Select(agent => new { agent.Id, agent.Name, agent.Description, agent.Icon }))).RequireAuthorization("ProfileUser");
 app.MapGet("/api/agents/admin-access", () => Results.NoContent()).RequireAuthorization("AgentAdmin");
 app.MapGet("/api/agents/deployments", (IConfiguration configuration) => Results.Ok(AgentDeployments(configuration))).RequireAuthorization("AgentAdmin");
+app.MapGet("/api/agents/mcp-tools", (ToolRegistry registry) => Results.Ok(
+    registry.GetAgentMcpTools(ConversationMode.Work).Concat(registry.GetAgentMcpTools(ConversationMode.Personal))
+        .DistinctBy(tool => tool.Name).OrderBy(tool => tool.Name)
+        .Select(tool => new
+        {
+            tool.Name, tool.Description,
+            Modes = tool.AllowedModes.Where(mode => ToolPolicy.IsAllowed(mode, tool.Name)).Order().ToArray()
+        }))).RequireAuthorization("AgentAdmin");
 app.MapPut("/api/agents/{id}", async (string id, UpdateAgentRequest request, AgentStore store, IConfiguration configuration, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Description) || string.IsNullOrWhiteSpace(request.SystemPrompt) ||

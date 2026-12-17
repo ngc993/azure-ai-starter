@@ -29,6 +29,19 @@ public sealed class ToolRegistry
 
     public ToolDefinition? Find(string name) => tools.GetValueOrDefault(name);
 
+    public IEnumerable<ToolDefinition> GetAgentMcpTools(string mode) => tools.Values.Where(tool =>
+        tool.Provider == ToolProvider.Mcp && !tool.RequiresApproval && IsAllowed(tool, new(mode, "text")));
+
+    public bool IsAgentMcpSelectionValid(string kind, string mode, IReadOnlyCollection<string>? names)
+    {
+        // Missing selections preserve legacy definitions; an explicit empty list permits no MCP tools.
+        if (names is null) return true;
+        if (kind == AgentConfigurationRules.RouterKind) return names.Count == 0;
+        var available = GetAgentMcpTools(mode).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
+        return names.Count <= available.Count && names.Distinct(StringComparer.Ordinal).Count() == names.Count &&
+            names.All(name => !string.IsNullOrWhiteSpace(name) && available.Contains(name));
+    }
+
     public IEnumerable<ToolDefinition> GetAvailable(ToolContext context) => tools.Values.Where(tool =>
         IsAllowed(tool, context) && (context.Channel != "voice" || tool.EndpointSetting is null ||
             configuration.GetValue<bool>("Toolbox:UseDevelopmentMcp") ||
@@ -37,7 +50,8 @@ public sealed class ToolRegistry
     public bool IsAllowed(ToolDefinition tool, ToolContext context) =>
         ToolPolicy.IsAllowed(context.Mode, tool.Name) && tool.AllowedModes.Contains(context.Mode) &&
         context.Channel is "text" or "voice" &&
-        (tool.Provider != ToolProvider.Mcp || context.UseMcpTools) &&
+        (tool.Provider != ToolProvider.Mcp || (context.UseMcpTools &&
+            (context.AllowedMcpTools is null || context.AllowedMcpTools.Contains(tool.Name)))) &&
         (context.Channel != "voice" || configuration.GetValue($"Voice:Tools:{tool.Name}:Enabled", true));
 
     private ToolDefinition Define(string name, string description, JsonElement schema, ToolProvider provider,

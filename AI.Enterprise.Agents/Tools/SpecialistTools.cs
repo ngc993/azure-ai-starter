@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Frozen;
 using AI.Enterprise.Core;
 using AI.Enterprise.Toolbox;
 using Microsoft.Extensions.AI;
@@ -11,9 +12,9 @@ internal sealed class SpecialistTools(ToolRegistry registry, IToolExecutor execu
 
     public IReadOnlyList<ToolInvocation> Invocations { get { lock (invocations) return invocations.ToArray(); } }
 
-    public IReadOnlyList<AITool> Create(bool useMcpTools)
+    public IReadOnlyList<AITool> Create(bool useMcpTools, IReadOnlyCollection<string>? allowedMcpTools = null)
     {
-        var context = new ToolContext(mode, "text", useMcpTools);
+        var context = new ToolContext(mode, "text", useMcpTools, allowedMcpTools?.ToFrozenSet(StringComparer.Ordinal));
         return registry.GetAvailable(context).Select(definition => (AITool)new ToolFunction(definition,
             async (arguments, cancellationToken) =>
             {

@@ -37,6 +37,8 @@
   --hero-height: 210px;
   --suggestion-height: 112px;
   --agent-card-height: 160px;
+  --agent-editor-panel-min-height: 280px;
+  --agent-instructions-min-height: 200px;
   --voice-orb-size: 64px;
   --transcript-max-height: 320px;
   --composer-input-height: 44px;
