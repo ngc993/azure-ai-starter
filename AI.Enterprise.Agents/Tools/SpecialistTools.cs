@@ -1,12 +1,11 @@
+using System.Text.Json;
 using AI.Enterprise.Core;
 using AI.Enterprise.Toolbox;
-using Azure.Core;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Configuration;
 
 namespace AI.Enterprise.Agents.Tools;
 
-internal sealed class SpecialistTools(IConfiguration configuration, TokenCredential credential, string mode, Func<Task>? onToolCall)
+internal sealed class SpecialistTools(ToolRegistry registry, IToolExecutor executor, string mode, Func<Task>? onToolCall)
 {
     private readonly List<ToolInvocation> invocations = [];
 
@@ -14,43 +13,28 @@ internal sealed class SpecialistTools(IConfiguration configuration, TokenCredent
 
     public IReadOnlyList<AITool> Create(bool useMcpTools)
     {
-        var tools = new List<AITool>();
-        var mcp = new McpTools(configuration, mode);
-        if (mode == ConversationMode.Work && useMcpTools)
-            tools.Add(AIFunctionFactory.Create((CancellationToken ct) => InvokeAsync(ToolPolicy.GetUtcTime,
-                () => ToolboxWebSearch.UseDevelopmentMcp(configuration)
-                    ? ToolboxWebSearch.CallDevelopmentMcpAsync(configuration, credential, true, ct)
-                    : mcp.GetUtcTimeAsync(ct)), ToolPolicy.GetUtcTime, "Get the current date and time in UTC."));
-        if (mode == ConversationMode.Personal)
-        {
-            if (useMcpTools)
-                tools.Add(AIFunctionFactory.Create((CancellationToken ct) => InvokeAsync(ToolPolicy.GetDailyWellbeingTip,
-                    () => ToolboxWebSearch.UseDevelopmentMcp(configuration)
-                        ? ToolboxWebSearch.CallDevelopmentMcpAsync(configuration, credential, false, ct)
-                        : mcp.GetDailyWellbeingTipAsync(ct)), ToolPolicy.GetDailyWellbeingTip, "Get a general daily wellbeing tip."));
-            tools.Add(AIFunctionFactory.Create((string query, CancellationToken ct) => InvokeAsync(ToolPolicy.SearchWeb,
-                () => ToolboxWebSearch.SearchAsync(configuration, credential, query, ct)), ToolPolicy.SearchWeb, "Search the public web for current information."));
-        }
-        return tools;
+        var context = new ToolContext(mode, "text", useMcpTools);
+        return registry.GetAvailable(context).Select(definition => (AITool)new ToolFunction(definition,
+            async (arguments, cancellationToken) =>
+            {
+                if (onToolCall is not null) await onToolCall();
+                var succeeded = false;
+                try
+                {
+                    var result = await executor.ExecuteAsync(definition.Name, JsonSerializer.Serialize(arguments), context, cancellationToken);
+                    succeeded = result.Succeeded;
+                    return result.Output;
+                }
+                finally { lock (invocations) invocations.Add(new ToolInvocation(definition.Name, succeeded)); }
+            })).ToArray();
     }
 
-    private async Task<string> InvokeAsync(string name, Func<Task<string>> call)
+    private sealed class ToolFunction(ToolDefinition definition, Func<AIFunctionArguments, CancellationToken, Task<string>> invoke) : AIFunction
     {
-        if (onToolCall is not null) await onToolCall();
-        var succeeded = false;
-        try
-        {
-            var result = await call();
-            succeeded = true;
-            return result;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return "Error: the tool could not be completed.";
-        }
-        finally
-        {
-            lock (invocations) invocations.Add(new ToolInvocation(name, succeeded));
-        }
+        public override string Name => definition.Name;
+        public override string Description => definition.Description;
+        public override JsonElement JsonSchema => definition.ArgumentSchema;
+        protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
+            await invoke(arguments, cancellationToken);
     }
 }

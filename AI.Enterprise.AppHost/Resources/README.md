@@ -19,36 +19,26 @@ must run the job and await success before rolling out the API. See
 `IdentityResources` defines the Entra applications and their SPA
 redirects. Foundry model deployments are grouped with their parent project.
 
-In Development, the AppHost creates an Azure Dev Tunnel with anonymous ports for
-the two demonstration MCP servers, then references those endpoints from separate
-work and personal Foundry Toolboxes. Do not expose sensitive tools through these
-ports. Tunnels are development-only and require the Dev Tunnels CLI and sign-in.
-The personal Toolbox also provides web search in published environments. In
-published environments MCP calls use the existing direct service connections.
+Application-owned MCP calls use direct service endpoints in Development and
+Production. The Work and Personal MCP projects have no database, migrator,
+Key Vault, Foundry model or Azure credential dependencies. They retain service
+discovery, health checks and OpenTelemetry through ServiceDefaults. Their
+canonical MCP route is `/mcp`.
 
-### Existing development Toolbox workaround
+The personal Foundry Toolbox supplies managed web search in both environments.
+Azure Dev Tunnels and development MCP toolboxes are created only when
+`Toolbox:UseDevelopmentMcp=true` is explicitly configured for a local Development
+run. This enables the legacy root MCP route only for the installed Aspire
+Foundry endpoint overload. The current anonymous tunnel ports are permitted only
+for the non-sensitive demonstration tools. Never add private capabilities to
+these tunneled servers.
 
-Some Foundry versions expose MCP tool names with `___`, while the Aspire
-Foundry readiness probe expects a `.` separator. As a result, Aspire can time
-out even when the Toolbox already contains the required tools. For an existing
-development installation, `appsettings.Development.json` sets
-`Toolbox:ReuseExistingDevelopmentToolboxes` to `true`. Aspire then validates the existing
-`work-toolbox-dev` and `personal-toolbox-dev` without reconciling their tools.
-
-Both Toolboxes must already exist and reference the current tunnel URLs. Existing
-mode does not create Toolboxes, update changed URLs, or create/promote versions.
-The APIs validate discovered tool names, approval policy, and the MCP server URL
-against the current tunnel before invocation, and reject mismatches. If a tunnel
-URL changes, update the Toolbox versions using a corrected Aspire integration or
-an approved Foundry management workflow before using the affected tool.
-For a new environment or after changing a tunnel URL, override the setting with
-`Toolbox__ReuseExistingDevelopmentToolboxes=false` to reconcile the Toolbox
-definitions. The affected Aspire readiness probe can still time out after the
-versions have been created; confirm that both default versions have the expected
-tools and current tunnel URLs before switching the setting back to `true`.
-Remove the workaround after upgrading to an Aspire version that recognizes the
-actual Foundry tool names and reconciling the development Toolboxes.
-
+`Toolbox:ReuseExistingDevelopmentToolboxes=true` remains an optional workaround
+for the installed Aspire readiness probe's MCP name separator mismatch. It is
+disabled by default. Existing development toolbox versions must reference the
+current tunnel URLs. Runtime approval and endpoint validation remain mandatory.
+See `../../AI.Enterprise.Toolbox/README.md` for the shared execution path,
+configuration, lifecycle, policy, telemetry and Entra hardening boundaries.
 Keep resource names, connection names, dependencies, and deployment settings
 stable when moving or changing definitions. See `../CONFIGURATION.md` for the
 application configuration and deployment setup.

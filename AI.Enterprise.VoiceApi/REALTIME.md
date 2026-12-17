@@ -8,10 +8,27 @@ The AppHost declares a Global Standard deployment named `mai-transcribe-2-stream
 
 Server-side voice activity detection interrupts an active response when the user speaks. The browser stops queued audio and truncates the assistant item to the portion already played. The microphone can also be muted during a session. A realtime session uses its own conversation and does not use the database-configured specialist router.
 
-In work mode the Voice API exposes `get_utc_time` from the work MCP server. In personal mode it exposes `get_daily_wellbeing_tip` from the separate personal MCP server and `search_web` from the personal Foundry Toolbox. In Development the MCP tools also run through separate Foundry Toolboxes backed by Azure Dev Tunnels. Outside Development the MCP servers are called directly. Only allowlisted tools are invoked, and tool errors are returned without exception details. Agent settings do not control the realtime session's tools. Direct MCP requests have a 15-second timeout and toolbox requests have a 45-second timeout. See `AI.Enterprise.Web/CHAT_MODES.md` for configuration and limitations.
+In Work mode the Voice API exposes `get_utc_time`; in Personal it exposes
+`get_daily_wellbeing_tip` and Foundry Toolbox `search_web`. The shared Toolbox
+registry supplies the function names, descriptions and schemas. The shared
+executor enforces ToolPolicy, validates arguments, executes tools and normalizes
+results. Direct MCP is the default in Development and Production; development
+Foundry MCP toolboxes and tunnels require an explicit AppHost opt-in.
 
-Aspire's shared OpenTelemetry configuration captures HTTP, runtime, and MCP instrumentation. The Voice API also emits `AI.Enterprise.VoiceApi.Realtime` session and tool spans, session and tool counters, and duration histograms. These custom signals do not include audio, transcripts, or tool arguments. With Aspire running, inspect traces and metrics in the dashboard.
+Voice tools remain independent of agent settings. Disable an individual tool
+with `Voice:Tools:<application-tool-name>:Enabled=false`. A direct MCP tool is
+omitted if its server URL is absent. Defaults are 15-second MCP and 45-second web
+search timeouts; override seconds through `Tools:Timeouts:<tool-name>`. Caller
+cancellation closes the invocation. Errors use the same safe output as Text.
+Structured tool results and citations are preserved in the function-call output.
 
+Aspire's shared OpenTelemetry pipeline exports tool spans and metrics from
+`AI.Enterprise.Toolbox` for both channels. The Voice API retains
+`AI.Enterprise.VoiceApi.Realtime` session spans, session counters and session
+duration histograms. Tool signals include name, provider, mode, channel and
+outcome, without arguments, results, tokens, audio or transcripts. See
+`../AI.Enterprise.Toolbox/README.md` for lifecycle, optional tunnel compatibility,
+approval policies, authentication gaps and the separate Entra hardening phase.
 For example, after receiving `session.created`, a client may send a `session.update` event to configure the session, then stream base64-encoded audio in `input_audio_buffer.append` events. With server-side voice activity detection, the service detects turns and emits response events including `response.output_audio.delta`. The documented PCM format is headerless mono PCM16 at 24 kHz. Handle the service's other events, including `error`, and close the WebSocket when finished. Consult the Realtime API documentation for the complete event schema and supported options.
 
 The endpoint currently has no application-level authentication or origin restrictions. Restrict access at the hosting boundary before exposing it to untrusted clients; each connection can consume Azure resources.

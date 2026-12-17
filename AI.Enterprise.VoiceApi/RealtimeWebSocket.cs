@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using AI.Enterprise.Core;
+using AI.Enterprise.Toolbox;
 using System.Data.Common;
 using Azure.Core;
 using Azure.Identity;
@@ -9,7 +10,8 @@ namespace AI.Enterprise.VoiceApi;
 
 internal static class RealtimeWebSocket
 {
-    public static async Task HandleAsync(HttpContext context, IConfiguration configuration, TokenCredential credential, ILoggerFactory loggerFactory)
+    public static async Task HandleAsync(HttpContext context, IConfiguration configuration, TokenCredential credential,
+        ToolRegistry toolRegistry, IToolExecutor toolExecutor, ILoggerFactory loggerFactory)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -74,7 +76,7 @@ internal static class RealtimeWebSocket
         var started = Stopwatch.GetTimestamp();
         VoiceTelemetry.Sessions.Add(1);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        await using var bridge = new RealtimeBridge(upstream, downstream, configuration, credential, mode, logger, cancellation.Token);
+        await using var bridge = new RealtimeBridge(upstream, downstream, toolRegistry, toolExecutor, mode, logger, cancellation.Token);
         var toUpstream = bridge.FromClientAsync();
         var toDownstream = bridge.FromModelAsync();
 

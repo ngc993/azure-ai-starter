@@ -28,7 +28,7 @@ public static class Extensions
 
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
-            // Turn on resilience by default
+            // Named clients can opt out when replaying their requests would be unsafe.
             http.AddStandardResilienceHandler();
 
             // Turn on service discovery by default
@@ -58,12 +58,12 @@ public static class Extensions
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
-                    .AddMeter("Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*");
+                    .AddMeter("AI.Enterprise.Toolbox", "Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*");
             })
             .WithTracing(tracing =>
             {
                 tracing.AddSource(builder.Environment.ApplicationName)
-                    .AddSource("Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*")
+                    .AddSource("AI.Enterprise.Toolbox", "Experimental.Microsoft.Agents.AI", "Experimental.Microsoft.Extensions.AI", "Experimental.ModelContextProtocol", "ModelContextProtocol", "Azure.*", "OpenAI.*")
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
                         tracing.Filter = context =>

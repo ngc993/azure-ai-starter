@@ -36,18 +36,23 @@ var attachmentStorage = StorageResource.Add(builder);
 var attachmentBlobs = StorageResource.AddBlobs(attachmentStorage);
 var tenantId = builder.Configuration["Azure:TenantId"];
 
-var mcpServer = WorkMcpResource.Add(builder, foundryProject, model);
+var mcpServer = WorkMcpResource.Add(builder);
 var personalMcpServer = PersonalMcpResource.Add(builder);
 var textApi = TextApiResource.Add(builder, database, cache, attachmentBlobs, foundryProject, model, mcpServer, personalMcpServer, deploymentName, tenantId);
 
 var apiIdentity = IdentityResources.AddApi(builder);
 var spaIdentity = IdentityResources.AddWeb(builder, apiIdentity);
 textApi.WithReference(apiIdentity).WithReference(spaIdentity, connectionName: "Identity:Web");
-var voiceApi = VoiceApiResource.Add(builder, foundryProject, model, realtimeModel, transcriptionModel, mcpServer, personalMcpServer, deploymentName);
-var developmentTunnels = builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment();
+var voiceApi = VoiceApiResource.Add(builder, foundryProject, realtimeModel, transcriptionModel, mcpServer, personalMcpServer);
+var developmentTunnels = builder.Configuration.GetValue<bool>("Toolbox:UseDevelopmentMcp");
+if (developmentTunnels && !(builder.ExecutionContext.IsRunMode && builder.Environment.IsDevelopment()))
+    throw new InvalidOperationException("Development MCP toolboxes are supported only in local Development runs.");
 var personalToolbox = PersonalToolboxResource.Add(foundryProject, developmentTunnels);
 if (developmentTunnels)
 {
+    // The installed Foundry/Aspire endpoint overload uses the tunnel root, so enable its compatibility route explicitly.
+    mcpServer.WithEnvironment("Mcp__EnableLegacyRootEndpoint", "true");
+    personalMcpServer.WithEnvironment("Mcp__EnableLegacyRootEndpoint", "true");
     var tunnel = builder.AddDevTunnel("mcp-development")
         .WithReference(mcpServer.GetEndpoint("http"), allowAnonymous: true)
         .WithReference(personalMcpServer.GetEndpoint("http"), allowAnonymous: true)
@@ -71,16 +76,22 @@ if (developmentTunnels)
 }
 textApi.WithReference(personalToolbox).WaitFor(personalToolbox);
 voiceApi.WithReference(personalToolbox).WaitFor(personalToolbox);
+foreach (var api in new[] { textApi, voiceApi })
+{
+    api.WithEnvironment("Toolbox__UseDevelopmentMcp", developmentTunnels ? "true" : "false");
+    foreach (var setting in builder.Configuration.GetSection("Tools").AsEnumerable())
+        if (setting.Value is { } value) api.WithEnvironment(setting.Key.Replace(":", "__"), value);
+}
+foreach (var setting in builder.Configuration.GetSection("Voice:Tools").AsEnumerable())
+    if (setting.Value is { } value) voiceApi.WithEnvironment(setting.Key.Replace(":", "__"), value);
 
 ConfigureApplicationCredential(textApi);
 ConfigureApplicationCredential(voiceApi);
-ConfigureApplicationCredential(mcpServer);
-ConfigureApplicationCredential(personalMcpServer);
 ConfigureApplicationCredential(secretsInitializer);
 textApi.WaitForCompletion(secretsInitializer);
 
 
-foreach (var service in new[] { textApi, voiceApi, mcpServer, personalMcpServer })
+foreach (var service in new[] { textApi, voiceApi })
     service.WithReference(database).WaitForCompletion(databaseMigrator).WithReference(keyVault).WaitFor(keyVault);
 
 if (builder.ExecutionContext.IsPublishMode && builder.Configuration.GetValue<bool>("Azure:ProvisionApplicationIdentity"))
@@ -103,17 +114,12 @@ if (builder.ExecutionContext.IsPublishMode && builder.Configuration.GetValue<boo
     voiceApi.WithAzureUserAssignedIdentity(applicationIdentity)
         .WithRoleAssignments(foundry, Array.Empty<CognitiveServicesBuiltInRole>())
         .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
-    mcpServer.WithAzureUserAssignedIdentity(applicationIdentity)
-        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
-    personalMcpServer.WithAzureUserAssignedIdentity(applicationIdentity)
-        .WithEnvironment("Azure__ApplicationCredential__ManagedIdentityClientId", applicationIdentity.Resource.ClientId);
-    foreach (var service in new[] { textApi, voiceApi, mcpServer, personalMcpServer })
+    foreach (var service in new[] { textApi, voiceApi })
         service.WithRoleAssignments(keyVault, Array.Empty<KeyVaultBuiltInRole>());
 }
 
 if (!string.IsNullOrWhiteSpace(tenantId))
 {
-    mcpServer.WithEnvironment("Foundry__TenantId", tenantId);
     voiceApi.WithEnvironment("Foundry__TenantId", tenantId);
 }
 

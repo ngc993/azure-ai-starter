@@ -8,9 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AI.Enterprise.Tests" />
     <PackageReference Include="Aspire.Npgsql" />
     <ProjectReference Include="..\AI.Enterprise.Database\AI.Enterprise.Database.csproj" />
-    <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="AI.Enterprise.Tests" />
     <ProjectReference Include="..\AI.Enterprise.Core\AI.Enterprise.Core.csproj" />
     <ProjectReference Include="..\AI.Enterprise.Toolbox\AI.Enterprise.Toolbox.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Aspire.StackExchange.Redis" />
     <PackageReference Include="Microsoft.Agents.AI.Foundry" />
-    <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
 </Project>

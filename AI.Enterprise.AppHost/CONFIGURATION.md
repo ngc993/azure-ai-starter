@@ -3,7 +3,8 @@
 PostgreSQL is the source of application settings and agent definitions. Access
 uses Dapper in `AI.Enterprise.Database`; schema changes use DbUp. The
 `database-migrator` resource applies migrations and inserts missing defaults
-before Text, Voice, or either MCP service starts. There is no separate
+before Text or Voice starts. The MCP servers do not load database configuration
+and have no dependency on migration, Key Vault or Azure credentials. There is no separate
 configuration service or configuration initialization job.
 
 ## Settings and precedence
@@ -114,12 +115,17 @@ resources and have no Azure managed-service SKU in this application.
 
 ## Local and deployment use
 
-Run Aspire as usual; dependent services wait for migration and initialization
-completion. Standalone services need `ConnectionStrings:agentdb` and must run
+Run Aspire as usual; Text and Voice wait for migration, and Text also waits for
+secret initialization. Standalone Text and Voice services need `ConnectionStrings:agentdb` and must run
 `AI.Enterprise.Database.Migrator` first. The published migrator is an Azure
 Container Apps manual job: release tooling must execute it successfully before
 rolling out the services. See `../AI.Enterprise.Database/README.md` for migration
 policy, permissions and proposed verification.
+
+Tool execution bootstrap settings and optional development MCP integration are
+documented in `../AI.Enterprise.Toolbox/README.md`. These settings remain outside
+the application-settings database allowlist. Direct MCP is the default in all
+environments, and `Toolbox:UseDevelopmentMcp` defaults to `false`.
 
 Removing the configuration resource from the application model does not delete
 previously provisioned Azure resources. No Azure resource or remote configuration

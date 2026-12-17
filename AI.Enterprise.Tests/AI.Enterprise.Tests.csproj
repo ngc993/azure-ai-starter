@@ -9,6 +9,9 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../AI.Enterprise.Core/AI.Enterprise.Core.csproj" />
     <ProjectReference Include="../AI.Enterprise.Database/AI.Enterprise.Database.csproj" />
+    <ProjectReference Include="../AI.Enterprise.Toolbox/AI.Enterprise.Toolbox.csproj" />
+    <ProjectReference Include="../AI.Enterprise.Agents/AI.Enterprise.Agents.csproj" />
+    <ProjectReference Include="../AI.Enterprise.VoiceApi/AI.Enterprise.VoiceApi.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

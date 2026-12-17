@@ -1,23 +1,20 @@
 using System.Collections.Concurrent;
 using AI.Enterprise.Core;
 using AI.Enterprise.Toolbox;
-using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Azure.Core;
-using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 
 namespace AI.Enterprise.VoiceApi;
 
-internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, IConfiguration configuration, TokenCredential credential, string mode, ILogger logger, CancellationToken cancellationToken) : IAsyncDisposable
+internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, ToolRegistry registry, IToolExecutor executor, string mode, ILogger logger, CancellationToken cancellationToken) : IAsyncDisposable
 {
     private const int MaxMessageSize = 2 * 1024 * 1024;
     private readonly SemaphoreSlim upstreamSend = new(1, 1);
     private readonly ConcurrentBag<Task> toolTasks = [];
     private long turn;
+    private readonly ToolContext toolContext = new(mode, "voice");
 
     public Task FromClientAsync() => RelayAsync(downstream, upstream, true);
     public Task FromModelAsync() => RelayAsync(upstream, downstream, false);
@@ -79,11 +76,10 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         session["instructions"] = mode == "work"
             ? "Use only information returned by company tools to answer. Do not rely on model knowledge or search the web. If the tools cannot answer, say so."
             : "Use web search for current information or when the user asks you to search. If search is unavailable, say so and do not claim to have searched. Never access company tools.";
-        session["tools"] = JsonNode.Parse(mode == "work"
-            ? """[{"type":"function","name":"get_utc_time","description":"Get the current date and time in UTC using the company MCP server.","parameters":{"type":"object","properties":{},"additionalProperties":false}}]"""
-            : """[{"type":"function","name":"search_web","description":"Search the public internet for current information.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}}]""");
-        if (mode == "personal" && !string.IsNullOrWhiteSpace(configuration["PERSONAL_MCP_URL"]) && session["tools"] is JsonArray personalTools)
-            personalTools.Add(JsonNode.Parse("""{"type":"function","name":"get_daily_wellbeing_tip","description":"Get a general daily wellbeing tip from the personal MCP server.","parameters":{"type":"object","properties":{},"additionalProperties":false}}"""));
+        session["tools"] = JsonSerializer.SerializeToNode(registry.GetAvailable(toolContext).Select(tool => new
+        {
+            type = "function", name = tool.Name, description = tool.Description, parameters = tool.ArgumentSchema
+        }));
         session["tool_choice"] = "auto";
         return JsonSerializer.SerializeToUtf8Bytes(node);
     }
@@ -138,50 +134,8 @@ internal sealed class RealtimeBridge(WebSocket upstream, WebSocket downstream, I
         }
     }
 
-    private async Task<string> CallToolAsync(string name, string arguments)
-    {
-        using var activity = VoiceTelemetry.Source.StartActivity("voice.realtime.tool", ActivityKind.Client);
-        var started = Stopwatch.GetTimestamp();
-        var outcome = "success";
-        try
-        {
-            using var json = JsonDocument.Parse(arguments);
-            if (!ToolPolicy.IsAllowed(mode, name))
-                throw new InvalidOperationException("Unknown tool.");
-            if (name == ToolPolicy.SearchWeb)
-            {
-                if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(query.GetString()))
-                    throw new InvalidOperationException("Invalid search arguments.");
-                return await ToolboxWebSearch.SearchAsync(configuration, credential, query.GetString()!, cancellationToken);
-            }
-            if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.EnumerateObject().Any())
-                throw new InvalidOperationException("Invalid tool arguments.");
-            if (ToolboxWebSearch.UseDevelopmentMcp(configuration))
-                return await ToolboxWebSearch.CallDevelopmentMcpAsync(configuration, credential, mode == ConversationMode.Work, cancellationToken);
-            var endpoint = configuration[mode == "work" ? "WORK_MCP_URL" : "PERSONAL_MCP_URL"] ?? throw new InvalidOperationException("MCP endpoint is not configured.");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            var transport = new HttpClientTransport(new() { Endpoint = new Uri($"{endpoint.TrimEnd('/')}/mcp") });
-            await using var client = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
-            var result = await client.CallToolAsync(name, cancellationToken: timeout.Token);
-            if (result.IsError is true) throw new InvalidOperationException("MCP tool failed.");
-            return result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text ?? throw new InvalidOperationException("MCP response is empty.");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { outcome = "cancelled"; throw; }
-        catch (Exception exception)
-        {
-            outcome = "error";
-            activity?.SetStatus(ActivityStatusCode.Error, "Tool call failed");
-            logger.LogWarning("Realtime tool {ToolName} failed ({ErrorType}).", name, exception.GetType().Name);
-            return "The requested tool is unavailable.";
-        }
-        finally
-        {
-            VoiceTelemetry.ToolCalls.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
-            VoiceTelemetry.ToolDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("outcome", outcome));
-        }
-    }
-
+    private async Task<string> CallToolAsync(string name, string arguments) =>
+        (await executor.ExecuteAsync(name, arguments, toolContext, cancellationToken)).Output;
     private async Task SendUpstreamAsync(byte[] bytes, WebSocketMessageType type)
     {
         await upstreamSend.WaitAsync(cancellationToken);

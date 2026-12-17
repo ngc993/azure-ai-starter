@@ -1,18 +1,14 @@
-using AI.Enterprise.Database.Configuration;
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 
 var builder = WebApplication.CreateBuilder(args);
-var azureCredential = builder.AddApplicationAzureCredential();
-builder.AddNpgsqlDataSource("agentdb");
-await builder.AddDatabaseApplicationConfigurationAsync();
 builder.AddServiceDefaults();
 builder.Services.AddMcpServer().WithHttpTransport().WithToolsFromAssembly();
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
-app.MapMcp("/");
 app.MapMcp("/mcp");
+if (builder.Configuration.GetValue<bool>("Mcp:EnableLegacyRootEndpoint")) app.MapMcp("/");
 app.Run();
 
 [McpServerToolType]

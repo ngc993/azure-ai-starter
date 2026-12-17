@@ -19,6 +19,8 @@ internal static class TextApiResource
             .WithReference(cache).WaitFor(cache)
             .WithReference(blobs).WaitFor(blobs)
             .WithReference(project).WithReference(model)
+            .WithReference(workMcp).WaitFor(workMcp)
+            .WithReference(personalMcp).WaitFor(personalMcp)
             .WithEnvironment("AgentDeployments__0", deploymentName)
             .WithEnvironment("Identity__RequiredScope", "access_as_user")
             .WithEnvironment("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", builder.Configuration["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] ?? "false")

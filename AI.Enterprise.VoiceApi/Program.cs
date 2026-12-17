@@ -1,5 +1,6 @@
 using AI.Enterprise.Database.Configuration;
 using AI.Enterprise.VoiceApi;
+using AI.Enterprise.Toolbox;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -8,6 +9,7 @@ var azureCredential = builder.AddApplicationAzureCredential();
 builder.AddNpgsqlDataSource("agentdb");
 await builder.AddDatabaseApplicationConfigurationAsync();
 builder.AddServiceDefaults();
+builder.Services.AddToolExecution();
 builder.Services.AddOpenTelemetry()
     .WithTracing(tracing => tracing.AddSource(VoiceTelemetry.Name))
     .WithMetrics(metrics => metrics.AddMeter(VoiceTelemetry.Name));
