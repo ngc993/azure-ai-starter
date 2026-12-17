@@ -1,4 +1,60 @@
 .app-shell {
+  /* Shared density and component tokens apply to every workspace view. */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-3xl: 24px;
+  --text-display: 28px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --control-height: 36px;
+  --control-icon-size: 36px;
+  --icon-size: 18px;
+  --icon-container-size: 32px;
+  --control-padding: var(--space-2) var(--space-3);
+  --focus-width: 2px;
+  --focus-offset: 3px;
+  --content-width: 812px;
+  --content-frame-width: 860px;
+  --sidebar-width: 248px;
+  --header-height: 60px;
+  --hero-height: 210px;
+  --suggestion-height: 112px;
+  --agent-card-height: 160px;
+  --voice-orb-size: 64px;
+  --transcript-max-height: 320px;
+  --composer-input-height: 44px;
+  --panel-padding: var(--space-4);
+  --neutral-accent: #292b2a;
+  --neutral-accent-hover: #414442;
+  --neutral-accent-foreground: #ffffff;
+  --neutral-subtle: color-mix(in srgb, var(--neutral-accent) 8%, var(--surface));
+  --neutral-subtle-hover: color-mix(in srgb, var(--neutral-accent) 14%, var(--surface));
+  --navigation-selected: var(--neutral-accent);
+  --navigation-selected-foreground: var(--neutral-accent-foreground);
+  --sidebar-tint: #f8f5ef;
+  --work-accent: #e4d398;
+  --work-accent-strong: #685c35;
+  --work-accent-foreground: #2d281c;
+  --personal-accent: #316e5e;
+  --personal-accent-strong: #245747;
+  --personal-accent-foreground: #ffffff;
   /* Workspace roles derive from the active React Spectrum provider. */
   --background: var(--spectrum-global-color-gray-50);
   --surface: var(--spectrum-global-color-gray-75);
@@ -6,12 +62,16 @@
   --foreground: var(--spectrum-global-color-gray-900);
   --muted-foreground: var(--spectrum-global-color-gray-700);
   --border: var(--spectrum-global-color-gray-300);
-  --primary: var(--brand-accent);
-  --primary-hover: color-mix(in srgb, var(--brand-accent) 85%, var(--foreground));
-  --primary-strong: var(--foreground);
-  --primary-subtle: color-mix(in srgb, var(--brand-accent) 35%, var(--surface));
-  --primary-foreground: var(--foreground);
-  --ring: color-mix(in srgb, var(--brand-accent) 40%, var(--foreground));
+  --primary: var(--mode-accent, var(--neutral-accent));
+  --primary-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
+  --primary-strong: var(--neutral-accent);
+  --primary-subtle: var(--neutral-subtle);
+  --primary-foreground: var(--neutral-accent-foreground);
+  --ring: color-mix(in srgb, var(--primary) 40%, var(--foreground));
+  --button-secondary-background: var(--primary-subtle);
+  --button-secondary-foreground: var(--primary-strong);
+  --button-secondary-border: color-mix(in srgb, var(--primary) 45%, var(--border));
+  --button-secondary-hover: color-mix(in srgb, var(--primary) 26%, var(--surface));
   --spectrum-global-color-blue-400: var(--ring);
   --spectrum-global-color-blue-500: var(--ring);
   --spectrum-global-color-blue-600: var(--ring);
@@ -32,7 +92,34 @@
   --shadow-color: color-mix(in srgb, var(--foreground) 12%, var(--surface) 0%);
   --overlay: color-mix(in srgb, var(--foreground) 45%, var(--clear));
   --clear: color-mix(in srgb, var(--foreground) 0%, var(--foreground) 0%);
-  --radius: var(--spectrum-global-dimension-size-100);
+  --radius: var(--radius-md);
+  --shadow-sm: 0 2px 6px var(--shadow-color);
+  --shadow-panel: 0 4px 14px var(--shadow-color);
+  --shadow-overlay: 0 12px 32px var(--shadow-color);
+  --icon-background: var(--primary-subtle);
+  --icon-foreground: var(--primary-strong);
   color: var(--foreground);
+  font-size: var(--text-md);
   background: var(--background);
+}
+
+/* A persistent workspace accent makes the selected mode visible in every view. */
+.app-shell[data-mode] {
+  --mode-accent: var(--work-accent);
+  --primary-strong: var(--work-accent-strong);
+  --primary-foreground: var(--work-accent-foreground);
+  --primary-subtle: color-mix(in srgb, var(--primary) 17%, var(--surface));
+  --hero-tint: #f5f0e3;
+  --art-light: #f3e9cb;
+  --art-mid: #dece98;
+  --art-dark: #a09062;
+}
+.app-shell[data-mode='personal'] {
+  --mode-accent: var(--personal-accent);
+  --primary-strong: var(--personal-accent-strong);
+  --primary-foreground: var(--personal-accent-foreground);
+  --hero-tint: #e7efdf;
+  --art-light: #f0f3dd;
+  --art-mid: #b6c69a;
+  --art-dark: #5d815f;
 }

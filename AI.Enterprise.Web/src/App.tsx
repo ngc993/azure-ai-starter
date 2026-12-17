@@ -154,7 +154,7 @@ function App() {
     }
   }
   return (
-    <main className="app-shell" data-transition={transitionPhase} data-motion={motion} style={brandTokens}>
+    <main className="app-shell" data-mode={view === 'chat' || view === 'voice' ? mode : undefined} data-transition={transitionPhase} data-motion={motion} style={brandTokens}>
       <aside className="sidebar">
         <div className="app-brand"><span aria-hidden="true">✳</span><div><h1>AI Enterprise</h1><p>YOUR AI WORKSPACE</p></div></div>
         <nav className="navigation" aria-label="Main navigation">
