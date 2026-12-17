@@ -1,10 +1,11 @@
-.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 8px 14px; border: 1px solid var(--clear); border-radius: var(--radius); font-size: 13px; font-weight: 650; line-height: 1.2; transition: background-color .15s, border-color .15s; }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: var(--control-padding); border: 1px solid var(--clear); border-radius: var(--radius); font-size: var(--text-md); font-weight: 650; line-height: 1.2; transition: background-color .15s, border-color .15s; }
 .ui-button--primary { background: var(--primary); color: var(--primary-foreground); }
 .ui-button--primary:hover:not(:disabled) { background: var(--primary-hover); }
-.ui-button--secondary { background: var(--surface); color: var(--foreground); border-color: var(--border); }
-.ui-button--secondary:hover:not(:disabled), .ui-button--ghost:hover:not(:disabled) { background: var(--subtle); }
-.ui-button--ghost { color: var(--muted-foreground); background: var(--clear); }
+.ui-button--secondary { background: var(--button-secondary-background); color: var(--button-secondary-foreground); border-color: var(--button-secondary-border); }
+.ui-button--secondary:hover:not(:disabled), .ui-button--ghost:hover:not(:disabled) { background: var(--button-secondary-hover); }
+.ui-button--ghost { color: var(--button-secondary-foreground); background: var(--clear); }
+.ui-button--secondary[aria-pressed='true'], .ui-button--ghost[aria-pressed='true'] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
 .ui-button--danger { color: var(--danger); background: var(--danger-subtle); border-color: var(--danger-subtle); }
 .ui-button--danger:hover:not(:disabled) { background: var(--danger-subtle); }
-.ui-button--icon { width: 38px; padding: 0; }
+.ui-button--icon { width: var(--control-icon-size); padding: 0; }
 @media (prefers-reduced-motion: reduce) { .ui-button { transition: none; } }

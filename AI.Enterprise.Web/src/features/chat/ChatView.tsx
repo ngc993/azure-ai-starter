@@ -1,6 +1,7 @@
 import './chat.css'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpRight, FileText, Mic, Paperclip, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Lightbulb, PencilLine, Sprout, BookOpen, FileText, Mic, Paperclip, Square, X } from 'lucide-react'
+import { WorkspaceWelcome } from '../../shared/ui/WorkspaceWelcome'
 import { Button } from '../../shared/ui/Button'
 import { LoadingState } from '../../shared/ui/LoadingState'
 import { AgentIcon } from '../../shared/ui/AgentIcon'
@@ -78,29 +79,25 @@ export function ChatView({ chat, voiceBusy }: ChatViewProps) {
   }, [message])
 
   const prompts = mode === 'work' ? [
-    { label: 'Draft a message', detail: 'Communicate clearly', text: 'Help me draft a professional message about ' },
-    { label: 'Explore an idea', detail: 'Think through a challenge', text: 'Help me think through this business challenge: ' },
-    { label: 'Make a plan', detail: 'Turn goals into next steps', text: 'Help me create an actionable plan for ' },
+    { icon: PencilLine, label: 'Draft a message', detail: 'Write a clear, effective message for any situation.', text: 'Help me draft a professional message about ' },
+    { icon: Lightbulb, label: 'Explore an idea', detail: 'Turn a thought into a concrete, well-shaped idea.', text: 'Help me think through this business challenge: ' },
+    { icon: CalendarDays, label: 'Make a plan', detail: 'Break a goal into clear, actionable steps.', text: 'Help me create an actionable plan for ' },
   ] : [
-    { label: 'Daily wellbeing tip', detail: 'Take a moment for yourself', text: 'Please use the daily wellbeing tip tool to give me today’s tip.' },
-    ...(user?.city ? [{ label: 'Explore nearby', detail: `Ideas around ${user.city}`, text: `Suggest things to do in ${user.city}${user.country ? `, ${user.country}` : ''}.` }] : [{ label: 'Explore a topic', detail: 'Learn something new', text: 'Help me understand ' }]),
-    { label: 'Make a plan', detail: 'Organize your next steps', text: 'Help me make a plan for ' },
+    { icon: Sprout, label: 'Daily wellbeing tip', detail: 'Take a moment for yourself.', text: 'Please use the daily wellbeing tip tool to give me today’s tip.' },
+    ...(user?.city ? [{ icon: BookOpen, label: 'Explore nearby', detail: `Find fresh ideas around ${user.city}.`, text: `Suggest things to do in ${user.city}${user.country ? `, ${user.country}` : ''}.` }] : [{ icon: BookOpen, label: 'Learn something', detail: 'Explore a new topic, skill, or interesting idea.', text: 'Help me understand ' }]),
+    { icon: CalendarDays, label: 'Plan my day', detail: 'Organize your time and focus on what matters.', text: 'Help me make a plan for ' },
   ]
 
+  const isEmpty = messages.length === 0 && !pending && !incompleteText
+
   return (
-    <section className="chat-workspace workspace-reveal" aria-label="Text conversation">
+    <section className={`chat-workspace workspace-reveal ${isEmpty ? 'is-empty' : ''}`} aria-label="Text conversation">
           <div className="chat-scroll" ref={scrollRef} onScroll={(event) => {
             const element = event.currentTarget
             followLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
             setShowLatest(!followLatest.current)
           }}>
-            {messages.length === 0 && !pending && !incompleteText ? <div className="welcome">
-              <div className="welcome-mark" aria-hidden="true">✳</div>
-              <p className="eyebrow">{mode === 'work' ? 'YOUR WORK ASSISTANT' : 'YOUR PERSONAL ASSISTANT'}</p>
-              <h2>{user?.givenName ? `Hello, ${user.givenName}.` : mode === 'work' ? 'How can I help you today?' : 'What’s on your mind?'}</h2>
-              <p className="welcome-copy">{mode === 'work' ? 'Bring your questions, ideas and everyday tasks together in one place.' : 'Explore ideas, find information, or take a moment for yourself.'}</p>
-              <div className="prompt-grid">{prompts.map((prompt) => <button type="button" key={prompt.label} onClick={() => { setMessage(prompt.text); inputRef.current?.focus() }}><ArrowUpRight className="prompt-arrow" aria-hidden="true" size={17} /><strong>{prompt.label}</strong><small>{prompt.detail}</small></button>)}</div>
-            </div> : <div className="messages" aria-label="Conversation messages">
+            {isEmpty ? <WorkspaceWelcome mode={mode} givenName={user?.givenName} /> : <div className="messages" aria-label="Conversation messages">
               {messages.map((item) => <MessageItem key={item.id} message={item} userPhotoUrl={photoUrl} userName={user?.displayName} conversationId={conversationId} mode={mode} speechSupported={speech.supported} speechUnavailable={voiceBusy || dictating} playing={speech.playingId === item.id} onSpeak={(text) => speech.toggle(item.id, text)} />)}
               {sendingText && <MessageItem message={{ id: 'pending', role: 'user', text: sendingText, attachments: sendingAttachments }} userPhotoUrl={photoUrl} userName={user?.displayName} conversationId={conversationId} mode={mode} speechSupported={speech.supported} speechUnavailable={false} playing={false} onSpeak={() => {}} />}
               {streamingText && <MessageItem message={{ id: 'streaming', role: 'assistant', text: streamingText }} speechSupported={false} speechUnavailable playing={false} streaming onSpeak={() => {}} />}
@@ -147,8 +144,9 @@ export function ChatView({ chat, voiceBusy }: ChatViewProps) {
             {maxMessageLength !== null && message.length > maxMessageLength && <p className="dictation-status" role="status">The draft exceeds the character limit. Shorten it before sending.</p>}
             {attachmentStatus && <p className="dictation-status" role="status">{attachmentStatus}</p>}
             {dictation.status && <p className="dictation-status" role="status">{dictation.status}</p>}
-            <p className="composer-note">AI can make mistakes. Check important information before using it. <span>Enter to send · Shift + Enter for a new line</span></p>
           </div>
+          {isEmpty && <div className="prompt-grid welcome-prompts">{prompts.map((prompt) => <button type="button" key={prompt.label} onClick={() => { setMessage(prompt.text); inputRef.current?.focus() }}><span className="prompt-icon"><prompt.icon size={23} aria-hidden="true" /></span><ArrowUpRight className="prompt-arrow" aria-hidden="true" size={18} /><strong>{prompt.label}</strong><small>{prompt.detail}</small></button>)}</div>}
+          <p className="composer-note">AI can make mistakes. Check important information before using it. <span>Enter to send · Shift + Enter for a new line</span></p>
     </section>
   )
 }

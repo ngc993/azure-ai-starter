@@ -1,4 +1,5 @@
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
+import { BriefcaseBusiness, House } from 'lucide-react'
 import type { Mode } from '../types'
 
 type ModeToggleProps = {
@@ -15,8 +16,8 @@ export function ModeToggle({ value, disabled, onChange }: ModeToggleProps) {
         if (next === 'work' || next === 'personal') onChange(next)
       }}>
       <span className="mode-selector-indicator" aria-hidden="true" />
-      <ToggleGroup.Item value="work">Work</ToggleGroup.Item>
-      <ToggleGroup.Item value="personal">Personal</ToggleGroup.Item>
+      <ToggleGroup.Item value="work"><BriefcaseBusiness size={21} aria-hidden="true" />Work</ToggleGroup.Item>
+      <ToggleGroup.Item value="personal"><House size={21} aria-hidden="true" />Personal</ToggleGroup.Item>
     </ToggleGroup.Root>
   )
 }

@@ -422,6 +422,7 @@ export default function RealtimeVoice({ mode, updateHistory, onStateChange, ref 
 
   return (
     <section className="voice-panel" aria-label="Realtime voice conversation">
+      {conversation.length === 0 && !active && <WorkspaceWelcome mode={mode} givenName={user?.givenName} />}
       <header className="voice-header">
         <div><p className="voice-eyebrow">VOICE SESSION</p><h2>Talk to your assistant</h2></div>
         <span className={`connection-badge ${connected ? 'is-connected' : ''}`}><span aria-hidden="true" />{connected ? 'Connected' : active ? 'Connecting' : 'Offline'}</span>
@@ -476,3 +477,4 @@ export default function RealtimeVoice({ mode, updateHistory, onStateChange, ref 
   )
 }
 
+import { WorkspaceWelcome } from '../../shared/ui/WorkspaceWelcome'

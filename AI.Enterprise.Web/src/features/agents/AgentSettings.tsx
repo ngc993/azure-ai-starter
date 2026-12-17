@@ -124,7 +124,7 @@ export function AgentSettings({ headerSlot, adminFetch, onDirtyChange, onSavingC
   }
 
   return (
-    <section className="agents-section" aria-labelledby="agents-title">
+    <section className="agents-section" data-agent-mode={agent?.mode} aria-labelledby="agents-title">
       {agent ? (
         <>
           {headerSlot && createPortal(
@@ -135,7 +135,7 @@ export function AgentSettings({ headerSlot, adminFetch, onDirtyChange, onSavingC
             }}><ArrowLeft size={16} aria-hidden="true" /></WorkspaceButton>, headerSlot)}
           <div className="agent-detail-heading">
             <span className="agent-icon"><AgentIcon name={agent.icon} /></span>
-            <div><p className="agent-detail-label">{agent.kind === 'router' ? 'ROUTING AGENT' : 'SPECIALIST AGENT'}</p><h3 id="agents-title">{agent.name}</h3><p>Manage instructions, tools and middleware.</p></div>
+            <div><p className="agent-detail-label">{agent.kind === 'router' ? 'ROUTING AGENT' : 'SPECIALIST AGENT'}</p><h3 id="agents-title">{agent.name}</h3><p>Manage instructions, tools and middleware.</p><span className="agent-card-mode agent-detail-mode">{agent.mode === 'both' ? <GitBranch size={13} aria-hidden="true" /> : agent.mode === 'work' ? <BriefcaseBusiness size={13} aria-hidden="true" /> : <UserRound size={13} aria-hidden="true" />}{agent.mode === 'both' ? 'Work & Personal' : agent.mode === 'work' ? 'Work' : 'Personal'}</span></div>
             <Switch isDisabled={saving} isSelected={agent.enabled} onChange={(enabled) => updateAgent({ ...agent, enabled })}>Enabled</Switch>
           </div>
           {saving ? <LoadingState className="settings-status" label="Saving agent settings…" /> : <p className="settings-status" role="status">{status}</p>}
@@ -203,12 +203,12 @@ export function AgentSettings({ headerSlot, adminFetch, onDirtyChange, onSavingC
           <p className="settings-status" role="status">{status}</p>
           {agentsLoading && <LoadingState variant="panel" label="Loading agents…" />}
           {agentsError && <WorkspaceButton onClick={() => void openAgents()}>Retry agents</WorkspaceButton>}
-          {!agentsLoading && !agentsError && groups.map((group) => <section className="admin-agent-group" key={group.id} aria-labelledby={`agent-group-${group.id}`}>
+          {!agentsLoading && !agentsError && groups.map((group) => <section className="admin-agent-group" data-agent-mode={group.id === 'shared' ? 'both' : group.id} key={group.id} aria-labelledby={`agent-group-${group.id}`}>
             <div className="admin-agent-group-heading"><span className="settings-section-icon" aria-hidden="true"><group.icon size={17} /></span><div><h4 id={`agent-group-${group.id}`}>{group.title}</h4><p>{group.description}</p></div><span className="agents-count">{group.items.length}</span></div>
             {group.items.length === 0 && <p className="admin-group-empty">No agents in this group.</p>}
           <div className="agent-grid">
             {group.items.map((item) => (
-              <button className="agent-card" type="button" key={item.id} disabled={chatSaving} onClick={() => {
+              <button className="agent-card" data-agent-mode={item.mode} type="button" key={item.id} disabled={chatSaving} onClick={() => {
                 if (chatDirty && !window.confirm('Discard unsaved chat settings?')) return
                 setChatDirty(false)
                 setAgent({ ...item })
