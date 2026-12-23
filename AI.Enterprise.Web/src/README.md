@@ -2,7 +2,8 @@
 
 The application is organized by feature. Keep each feature's UI, state, types, API calls and styles together as it grows.
 
-- `App.tsx` coordinates workspace navigation and the shared conversation mode.
+- `App.tsx` is the persistent workspace shell and owns the shared conversation state and mode.
+- `routing/` defines browser routes, page components and the typed outlet context.
 - `features/chat` owns text conversations, message composition and their state.
 - `features/voice` owns realtime voice sessions and transcript history.
 - `features/agents` owns the agent settings screen.
@@ -11,11 +12,40 @@ The application is organized by feature. Keep each feature's UI, state, types, A
 
 Voice stays mounted while navigating within the workspace so an active session or an unsaved transcript is not lost. Changing conversation mode creates a new voice session.
 
+## Browser routing
+
+The authenticated workspace uses React Router with browser history:
+
+| Address | Page |
+| --- | --- |
+| `/` | Redirects to `/chat`, replacing the initial history entry. |
+| `/chat` | Text conversations. |
+| `/voice` | Realtime voice and transcript history. |
+| `/settings` | Profile, preferences and account settings. |
+| `/admin` | Agent administration, subject to the existing administrator access check. |
+| Any other address | Page not found, with a link back to chat. |
+
+Navigation links support direct access, opening in a new tab and browser Back/Forward.
+Mode still follows the authenticated account preferences and workspace mode control;
+conversation IDs and agent editor tabs are not encoded in these page URLs.
+The shell keeps chat state and voice mounted when switching pages. New conversation
+from another page resets chat only after navigation is accepted.
+
+Leaving administration with unsaved edits requires confirmation, including history
+navigation. Saving agent settings or deleting conversation history blocks page changes.
+Reloading or closing the tab warns while edits, saving, deletion or a live voice session
+are pending. Route changes update the document title and move keyboard focus to the
+workspace content. Client routes do not replace API authorization checks.
+
+Vite serves the SPA for direct page requests during development. The published Nginx
+configuration already falls back to `index.html` for client routes; retain this behavior
+on other hosts. API proxy routes and the MSAL `/redirect.html` bridge remain separate.
+
 ## Design system
 
 React Spectrum provides the application theme and accessible form controls. The shared UI folder contains locally owned, shadcn-style components built on Radix primitives; mode selection is the first example. Shared CSS variables define the workspace palette and Lucide supplies icons. Add reusable controls in shared/ui and feature-specific presentation inside its slice.
 
-Workspace color roles live in shared/ui/tokens.css and reference the active Spectrum provider color and size variables. Use semantic roles in feature styles instead of literal colors.
+Workspace color roles live in shared/ui/tokens.css. Shared neutral tokens supply white surfaces to custom components and Spectrum controls; semantic mode accents distinguish Work and Personal. Use semantic roles in feature styles instead of literal colors.
 
 ## Microsoft Entra profile and preferences
 

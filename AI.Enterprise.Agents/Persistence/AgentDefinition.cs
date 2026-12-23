@@ -11,7 +11,8 @@ public sealed record UpdateAgentRequest(
     string? Icon = null,
     string? Mode = null,
     string? Access = null,
-    string[]? AllowedGroupIds = null);
+    string[]? AllowedGroupIds = null,
+    string[]? AllowedMcpTools = null);
 
 public static class AgentIcons
 {

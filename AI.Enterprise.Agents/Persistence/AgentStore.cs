@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AI.Enterprise.Core;
+using AI.Enterprise.Toolbox;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -8,7 +9,8 @@ using StackExchange.Redis;
 
 namespace AI.Enterprise.Agents.Persistence;
 
-public sealed class AgentStore(IConfiguration configuration, IConnectionMultiplexer redis, IAgentRepository repository, IHostEnvironment environment)
+public sealed class AgentStore(IConfiguration configuration, IConnectionMultiplexer redis, IAgentRepository repository,
+    IHostEnvironment environment, ToolRegistry tools)
 {
 
     private string Label => configuration["ApplicationConfiguration:Environment"] ?? environment.EnvironmentName;
@@ -75,9 +77,14 @@ public sealed class AgentStore(IConfiguration configuration, IConnectionMultiple
         var updated = existing with { Name = request.Name!, Description = request.Description!, SystemPrompt = request.SystemPrompt!,
             DeploymentName = request.DeploymentName!, Enabled = request.Enabled, UseGreetingMiddleware = request.UseGreetingMiddleware,
             UseMcpTools = request.UseMcpTools, Icon = request.Icon ?? existing.Icon, Mode = request.Mode ?? existing.Mode,
-            Access = request.Access ?? existing.Access, AllowedGroupIds = request.AllowedGroupIds ?? existing.AllowedGroupIds };
+            Access = request.Access ?? existing.Access, AllowedGroupIds = request.AllowedGroupIds ?? existing.AllowedGroupIds,
+            AllowedMcpTools = request.AllowedMcpTools ?? existing.AllowedMcpTools };
         if (!AgentAccess.IsValid(updated.Access, updated.AllowedGroupIds))
             throw new ArgumentException("Select all users or provide up to 100 valid Microsoft Entra group object IDs.");
+        if (updated.Kind == AgentConfigurationRules.RouterKind && updated.UseMcpTools)
+            throw new ArgumentException("MCP tools are not available for the router.");
+        if (!tools.IsAgentMcpSelectionValid(updated.Kind, updated.Mode, updated.AllowedMcpTools))
+            throw new ArgumentException("Select only supported MCP functionalities for this agent's conversation mode, without duplicates.");
 
         if (!await repository.UpdateAsync(Label, updated, stored.Version, cancellationToken))
             throw new AgentConcurrencyException();

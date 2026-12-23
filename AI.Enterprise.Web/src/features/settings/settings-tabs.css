@@ -1,6 +1,6 @@
 .settings-navigation { display: grid; gap: var(--space-1); margin-top: var(--space-4); }
 .settings-navigation-label { margin: 0 var(--space-3) var(--space-1); color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
-.settings-navigation button { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: 11px var(--space-3); border: 0; border-radius: var(--radius-md); background: var(--clear); color: var(--muted-foreground); font-size: var(--text-md); text-align: left; }
-.settings-navigation button svg { flex: 0 0 auto; }
-.settings-navigation button:hover { background: var(--sidebar-hover); color: var(--foreground); }
-.settings-navigation button[aria-current='page'] { background: var(--sidebar-active); color: var(--primary-strong); font-weight: 650; }
+.settings-navigation a { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: 11px var(--space-3); border: 0; border-radius: var(--radius-md); background: var(--clear); color: var(--muted-foreground); font-size: var(--text-md); text-align: left; }
+.settings-navigation a svg { flex: 0 0 auto; }
+.settings-navigation a:hover { background: var(--sidebar-hover); color: var(--foreground); }
+.settings-navigation a[aria-current='page'] { background: var(--sidebar-active); color: var(--primary-strong); font-weight: 650; }
