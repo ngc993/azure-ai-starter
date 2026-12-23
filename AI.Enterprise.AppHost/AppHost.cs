@@ -17,7 +17,7 @@ var builder = DistributedApplication.CreateBuilder(args);
 
 
 var agentSettings = builder.Configuration.GetSection("Agents:EnterpriseAssistant");
-var deploymentName = agentSettings["DeploymentName"] ?? "gpt-61-terra";
+var deploymentName = agentSettings["DeploymentName"] ?? "gpt-6-luna";
 
 ContainerEnvironmentResource.Add(builder);
 

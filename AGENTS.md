@@ -7,6 +7,7 @@ The following rules are mandatory for all agents.
 3. Propose tests, describing their purpose and commands. Wait for explicit approval before writing, modifying, or running tests, test suites, or any other manual or automated checks; implementation approval does not authorize tests. If authorized, run them and report the results.
 4. Wait for separate explicit approval before merging the branch into `dev`; stop if approval is not given. Address change requests on the same branch and submit them for approval again.
 5. After any merge into `dev`, end the agent's work. The user manually creates the pull request from `dev` to `main`; agents must not create, approve, or merge it.
+6. Use only one worktree at a time. Perform branch operations in the current worktree and do not create additional worktrees. Preserve existing worktrees and their changes; ask before removing a worktree.
 
 Silence is not approval; each authorization applies only to its specific operation and change. Do not bypass these approval steps through scripts, automation, or other agents. Update or remove conflicting operational instructions in `AGENTS.md` while preserving instructions that do not conflict.
 

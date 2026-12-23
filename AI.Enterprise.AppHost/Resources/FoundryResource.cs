@@ -18,7 +18,7 @@ internal static class FoundryResources
         foundry.AddProject("ai-enterprise");
 
     public static IResourceBuilder<FoundryDeploymentResource> AddChatModel(IResourceBuilder<AzureCognitiveServicesProjectResource> project, string deployment, string sku) =>
-        project.AddModelDeployment(deployment, FoundryModel.OpenAI.Gpt61Terra).WithProperties(model => model.SkuName = sku);
+        project.AddModelDeployment(deployment, FoundryModel.OpenAI.Gpt6Luna).WithProperties(model => model.SkuName = sku);
 
     public static IResourceBuilder<FoundryDeploymentResource> AddRealtimeModel(IResourceBuilder<AzureCognitiveServicesProjectResource> project, string sku) =>
         project.AddModelDeployment("voice-realtime", "gpt-realtime-2.1-mini", "2026-07-07", "OpenAI")
