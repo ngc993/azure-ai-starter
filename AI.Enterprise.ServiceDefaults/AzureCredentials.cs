@@ -17,6 +17,11 @@ public static class AzureCredentials
             var tenant = builder.Configuration["Azure:ApplicationCredential:TenantId"] ?? builder.Configuration["Foundry:TenantId"];
             credential = new AzureCliCredential(new AzureCliCredentialOptions { TenantId = tenant });
         }
+        else if (source.Equals("VisualStudio", StringComparison.OrdinalIgnoreCase))
+        {
+            var tenant = builder.Configuration["Azure:ApplicationCredential:TenantId"] ?? builder.Configuration["Foundry:TenantId"];
+            credential = new VisualStudioCredential(new VisualStudioCredentialOptions { TenantId = tenant });
+        }
         else if (source.Equals("ManagedIdentity", StringComparison.OrdinalIgnoreCase))
         {
             var clientId = builder.Configuration["Azure:ApplicationCredential:ManagedIdentityClientId"] ?? builder.Configuration["AZURE_CLIENT_ID"];
@@ -26,7 +31,7 @@ public static class AzureCredentials
         }
         else
         {
-            throw new InvalidOperationException("Azure:ApplicationCredential:Source must be AzureCli or ManagedIdentity.");
+            throw new InvalidOperationException("Azure:ApplicationCredential:Source must be AzureCli, VisualStudio, or ManagedIdentity.");
         }
 
         builder.Services.AddSingleton(credential);

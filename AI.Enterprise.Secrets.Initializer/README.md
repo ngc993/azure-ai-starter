@@ -27,8 +27,9 @@ are not protected by this lock. Do not edit the secret externally during first
 bootstrap. Later rotations and edits are preserved on subsequent application
 initializations.
 
-Development uses AzureCliCredential; the CLI principal needs Key Vault Secrets
-Officer. Aspire declares the role on the initializer. This does not bypass the
+Development uses AzureCliCredential by default; the selected principal needs Key
+Vault Secrets Officer. Set `Azure:ApplicationCredential:Source` to `VisualStudio`
+to use a Visual Studio sign-in instead. Aspire declares the role on the initializer. This does not bypass the
 deployment principal's need for permission to create role assignments or Azure
 RBAC propagation time.
 
