@@ -5,6 +5,20 @@ Foundry provider used by both APIs. The application still has separate Work and
 Personal MCP servers. There is no gateway, new service, Redis metadata cache or
 database schema change.
 
+## Project layout
+
+- `Contracts/`: `IToolExecutor`, `ToolContext` and `ToolResult`, shared by Text and Voice adapters.
+- `Catalog/`: tool definitions, provider identifiers and the registry of supported functionalities.
+- `Execution/`: the shared executor and argument validation.
+- `Providers/`: MCP client lifecycle and the Foundry tool provider.
+- `DependencyInjection/`: shared service registration and HTTP client configuration.
+- `Diagnostics/`: tool activity sources, counters and duration measurements.
+
+Source files retain the `AI.Enterprise.Toolbox` namespace, following the shared
+library convention used by Core. Folder organization does not change consumer
+imports or the public API. The SDK project includes these folders automatically;
+no explicit source-file entries are required in the project file.
+
 ## Registry and adapters
 
 `ToolRegistry` defines each application tool's name, description, JSON argument

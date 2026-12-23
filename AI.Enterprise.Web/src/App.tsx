@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link, Outlet, useBlocker, useLocation, useMatches, useNavigate } from 'react-router'
 import { MessageSquare, Mic, Plus, MessageCircle, Search, Trash2, X } from 'lucide-react'
 import { ModeToggle } from './shared/ui/ModeToggle'
 import { Button } from './shared/ui/Button'
 import { LoadingState } from './shared/ui/LoadingState'
 import { brandTokens } from './shared/ui/brand'
-import { SettingsPage } from './features/settings/SettingsPage'
 import { SettingsNavigation } from './features/settings/SettingsTabs'
 import { useUserPreferences } from './features/settings/UserPreferencesProvider'
-import { AgentSettings } from './features/agents/AgentSettings'
 import { useAdminAccess } from './features/profile/useAdminAccess'
 import { UserProfile } from './features/profile/UserProfile'
-import { ChatView } from './features/chat/ChatView'
 import { useChat } from './features/chat/useChat'
 import RealtimeVoice, { type VoiceHandle, type VoiceState } from './features/voice/RealtimeVoice'
 import { useConversationHistory } from './shared/useConversationHistory'
 import { apiFetch } from './shared/apiFetch'
 import type { ConversationDeletionSelection } from './features/settings/conversationDeletion'
+import { isWorkspaceView, workspacePaths } from './routing/paths'
+import type { WorkspaceContext } from './routing/workspace-context'
 
 function App() {
-  const [view, setView] = useState<'chat' | 'voice' | 'settings' | 'admin'>('chat')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const routeId = useMatches().at(-1)?.id
+  const view = isWorkspaceView(routeId) ? routeId : 'not-found'
   const [settingsHeader, setSettingsHeader] = useState<HTMLDivElement | null>(null)
   const [agentDirty, setAgentDirty] = useState(false)
   const [agentSaving, setAgentSaving] = useState(false)
@@ -47,7 +50,44 @@ function App() {
   const searchTerm = historySearch.trim().toLocaleLowerCase()
   const filteredHistory = searchTerm ? history.filter((item) => item.title.toLocaleLowerCase().includes(searchTerm)) : history
 
-  useEffect(() => () => { if (transitionTimer.current !== null) clearTimeout(transitionTimer.current) }, [])
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    currentLocation.pathname !== nextLocation.pathname &&
+    (deletingConversations || (view === 'admin' && (agentSaving || agentDirty))))
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    if (!deletingConversations && !agentSaving && window.confirm('Discard unsaved changes?')) blocker.proceed()
+    else blocker.reset()
+  }, [blocker, deletingConversations, agentSaving])
+
+  useEffect(() => {
+    if (view === 'admin') return
+    setAgentDirty(false)
+    setAgentSaving(false)
+  }, [view])
+
+  useEffect(() => {
+    document.title = `${view === 'chat' ? 'Text' : view === 'voice' ? 'Voice' : view === 'admin' ? 'Admin' : view === 'settings' ? 'Settings' : 'Page not found'} · AI Enterprise`
+    // Let keyboard and screen reader users follow navigation without moving focus on initial load.
+    if (location.key !== 'default') document.getElementById('workspace-content')?.focus({ preventScroll: true })
+  }, [location.key, view])
+
+  useEffect(() => {
+    if (!agentDirty && !agentSaving && !deletingConversations && !voiceBusy) return
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload)
+  }, [agentDirty, agentSaving, deletingConversations, voiceBusy])
+
+  useEffect(() => {
+    if (transitionTimer.current !== null) clearTimeout(transitionTimer.current)
+    transitionTimer.current = null
+    setTransitionPhase('idle')
+    return () => { if (transitionTimer.current !== null) clearTimeout(transitionTimer.current) }
+  }, [location.key])
 
   function cancelTransition() {
     if (transitionTimer.current !== null) clearTimeout(transitionTimer.current)
@@ -71,31 +111,6 @@ function App() {
         transitionTimer.current = null
       }, 420)
     }, 180)
-  }
-
-  function selectView(next: 'chat' | 'voice') {
-    if (deletingConversations) return
-    if (view === next) {
-      cancelTransition()
-      return
-    }
-    if (!canLeaveAdmin()) return
-    transitionTo(() => setView(next))
-  }
-
-  function canLeaveAdmin() {
-    if (view !== 'admin') return true
-    if (agentSaving) return false
-    return !agentDirty || window.confirm('Discard unsaved changes?')
-  }
-
-  function selectSettingsTab(next: 'settings' | 'admin') {
-    if (deletingConversations) return false
-    if (next === view) return true
-    if ((next === 'admin' && admin.state !== 'allowed') || !canLeaveAdmin()) return false
-    setAgentDirty(false)
-    setView(next)
-    return true
   }
 
   function selectMode(next: typeof mode) {
@@ -161,13 +176,13 @@ function App() {
           <div className="conversation-panel">
             <div className="conversation-switch" role="group" aria-label="Conversation type" data-active={view === 'chat' ? 'text' : view === 'voice' ? 'voice' : 'none'}>
               <span className="conversation-switch-indicator" aria-hidden="true" />
-              <button type="button" disabled={deletingConversations} aria-current={view === 'chat' ? 'page' : undefined} onClick={() => selectView('chat')}><MessageSquare aria-hidden="true" size={16} /> Text</button>
-              <button type="button" disabled={deletingConversations} aria-current={view === 'voice' ? 'page' : undefined} onClick={() => selectView('voice')}><Mic aria-hidden="true" size={16} /> Voice</button>
+              <Link to={workspacePaths.chat} aria-disabled={deletingConversations || undefined} tabIndex={deletingConversations ? -1 : undefined} aria-current={view === 'chat' ? 'page' : undefined} onClick={(event) => { if (deletingConversations) event.preventDefault(); else cancelTransition() }}><MessageSquare aria-hidden="true" size={16} /> Text</Link>
+              <Link to={workspacePaths.voice} aria-disabled={deletingConversations || undefined} tabIndex={deletingConversations ? -1 : undefined} aria-current={view === 'voice' ? 'page' : undefined} onClick={(event) => { if (deletingConversations) event.preventDefault(); else cancelTransition() }}><Mic aria-hidden="true" size={16} /> Voice</Link>
             </div>
-            <Button className="new-chat" variant="primary" disabled={deletingConversations || pending || transitionPhase === 'leaving' || (isVoice && voiceBusy)} onClick={() => { if (!canLeaveAdmin()) return; if (isVoice) voiceRef.current?.newConversation(); else { chat.newConversation(); setView('chat') } }}><Plus aria-hidden="true" size={17} /> New conversation</Button>
+            <Button className="new-chat" variant="primary" disabled={deletingConversations || pending || transitionPhase === 'leaving' || (isVoice && voiceBusy)} onClick={() => { if (isVoice) voiceRef.current?.newConversation(); else if (view === 'chat') chat.newConversation(); else void navigate(workspacePaths.chat, { state: { newConversation: true } }) }}><Plus aria-hidden="true" size={17} /> New conversation</Button>
           </div>
         </nav>
-        {(view === 'settings' || view === 'admin') && <SettingsNavigation value={view} showAdmin={admin.state === 'allowed'} disabled={deletingConversations} onChange={selectSettingsTab} />}
+        {(view === 'settings' || view === 'admin') && <SettingsNavigation value={view} showAdmin={admin.state === 'allowed'} disabled={deletingConversations} />}
         {(view === 'chat' || view === 'voice') && <>
         <div className="history-heading"><span>{isVoice ? 'VOICE CONVERSATIONS' : 'RECENT CONVERSATIONS'}</span><span>{searchTerm ? `${filteredHistory.length} / ${history.length}` : history.length}</span></div>
         <div className="history-search" role="search">
@@ -179,26 +194,24 @@ function App() {
           {historyLoading && <LoadingState className="history-loading" label={history.length ? 'Refreshing conversations…' : 'Loading conversations…'} />}
           {!historyLoading && history.length === 0 && <p>{historyError ? 'History unavailable' : 'No conversations yet'}</p>}
           {history.length > 0 && filteredHistory.length === 0 && <p role="status">No matching conversations.</p>}
-          {filteredHistory.map((item) => <button key={item.id} type="button" disabled={pending || (isVoice && voiceBusy)} className={(isVoice ? currentVoiceId === item.id : conversationId === item.id && view === 'chat') ? 'selected' : ''} onClick={() => { if (isVoice) voiceRef.current?.openConversation(item.id); else { setView('chat'); void chat.openConversation(item.id) } }} title={item.title}><MessageCircle aria-hidden="true" size={16} /><span>{item.title}</span></button>)}
+          {filteredHistory.map((item) => <button key={item.id} type="button" disabled={pending || (isVoice && voiceBusy)} className={(isVoice ? currentVoiceId === item.id : conversationId === item.id && view === 'chat') ? 'selected' : ''} onClick={() => { if (isVoice) voiceRef.current?.openConversation(item.id); else void chat.openConversation(item.id) }} title={item.title}><MessageCircle aria-hidden="true" size={16} /><span>{item.title}</span></button>)}
         </div>
         {historyError && <p className="history-error" role="status">{historyError}</p>}
         </>}
-        <UserProfile settingsActive={view === 'settings' || view === 'admin'} onOpenSettings={() => { if (selectSettingsTab('settings')) cancelTransition() }} />
+        <UserProfile settingsActive={view === 'settings' || view === 'admin'} navigationDisabled={deletingConversations} />
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <div className="topbar-title"><div className="breadcrumb-row"><div ref={setSettingsHeader} /><span className="breadcrumb">WORKSPACE / {view === 'admin' ? <>SETTINGS / <b>ADMIN</b></> : <b>{view === 'settings' ? 'SETTINGS' : view === 'voice' ? 'VOICE' : 'TEXT'}</b>}</span></div></div>
+          <div className="topbar-title"><div className="breadcrumb-row"><div ref={setSettingsHeader} /><span className="breadcrumb">WORKSPACE / {view === 'admin' ? <>SETTINGS / <b>ADMIN</b></> : <b>{view === 'settings' ? 'SETTINGS' : view === 'voice' ? 'VOICE' : view === 'chat' ? 'TEXT' : 'PAGE NOT FOUND'}</b>}</span></div></div>
           <div className="topbar-actions">
             {(view === 'chat' || view === 'voice') && <ModeToggle value={mode} disabled={pending || voiceBusy} onChange={selectMode} />}
             {view === 'chat' && conversationId && <Button variant="ghost" disabled={pending} onClick={() => void chat.deleteConversation()}><Trash2 aria-hidden="true" size={15} /> Delete</Button>}
           </div>
         </header>
-        {view === 'chat' && <ChatView key={`chat:${mode}`} chat={chat} voiceBusy={voiceBusy} />}
+        <div className="workspace-content" id="workspace-content" tabIndex={-1}>
+        <Outlet context={{ chat, voiceBusy, admin, settingsHeader, onAgentDirtyChange: setAgentDirty, onAgentSavingChange: setAgentSaving, deletingConversations, deletionProgress, onDeleteConversations: deleteAllConversations } satisfies WorkspaceContext} />
         <div key={`voice:${mode}`} className="secondary-view workspace-reveal" hidden={view !== 'voice'}><RealtimeVoice ref={voiceRef} mode={mode} updateHistory={voice.update} onStateChange={setVoiceState} /></div>
-        {view === 'settings' && <SettingsPage accessState={admin.state} onAuthorize={() => void admin.authorize()} onRetry={() => void admin.refresh()} deletingConversations={deletingConversations} deletionProgress={deletionProgress} deletionUnavailable={pending || voiceBusy} onDeleteConversations={deleteAllConversations} />}
-        {view === 'admin' && (admin.state === 'allowed' ? <section className="settings-view" aria-label="Agent administration">
-          <AgentSettings headerSlot={settingsHeader} adminFetch={admin.adminFetch} onDirtyChange={setAgentDirty} onSavingChange={setAgentSaving} />
-        </section> : <section className="settings-view" role="status">Administrator access is unavailable.</section>)}
+        </div>
       </div>
     </main>
   )

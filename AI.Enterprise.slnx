@@ -4,6 +4,9 @@
   <Project Path="AI.Enterprise.Database/AI.Enterprise.Database.csproj" />
   <Project Path="AI.Enterprise.Database.Migrator/AI.Enterprise.Database.Migrator.csproj" />
   <Project Path="AI.Enterprise.AppHost/AI.Enterprise.AppHost.csproj" />
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+  </Folder>
   <Project Path="AI.Enterprise.Agents/AI.Enterprise.Agents.csproj" />
   <Project Path="AI.Enterprise.Core/AI.Enterprise.Core.csproj" />
   <Project Path="AI.Enterprise.McpServerWork/AI.Enterprise.McpServerWork.csproj" />
